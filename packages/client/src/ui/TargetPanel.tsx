@@ -1,40 +1,80 @@
 import {
+  type Assets,
   distance,
   dockedAt,
   findPlace,
+  findRock,
   findSystem,
   type Flight,
   isDriveEngaged,
+  MINERALS,
   parkingSpot,
   type Place,
   planApproach,
   planCourse,
+  planMining,
   sampleFlight,
+  startMining,
 } from "@idle/shared";
 import { orders } from "../net/connection";
 import { type Ship, useGame } from "../net/store";
-import { describeFlight, formatDistance, formatDuration } from "./format";
+import { describeShip, formatCredits, formatDistance, formatDuration } from "./format";
 import { leaveHelm } from "./helm";
-import { select, type Selection, setMapOpen, useUi } from "./state";
+import { closeMenu, select, type Selection, useUi } from "./state";
 
 const KINDS: Record<Place["kind"], string> = {
   star: "Star",
   planet: "Planet",
   station: "Station",
-  asteroids: "Asteroid field",
+  asteroids: "Asteroid belt",
 };
 
 interface Target {
   name: string;
   details: string;
-  /** By the same rules as on the server, to show what the order will do. */
-  plan: Flight | null;
+  /** What the order will do, by the same rules as on the server. Or why it is not possible. */
+  action: string;
+  /** When the ship arrives. Null when the order is not possible. */
+  arriveAt: number | null;
   order: () => void;
 }
 
-function targetOf({ kind, id }: Selection, own: Ship, ships: Record<string, Ship>, now: number): Target | null {
+interface Situation {
+  own: Ship;
+  assets: Assets;
+  ships: Record<string, Ship>;
+  now: number;
+}
+
+function targetOf({ kind, id }: Selection, { own, assets, ships, now }: Situation): Target | null {
   const here = sampleFlight(own.flight, now);
   const system = findSystem(here.systemId)!;
+  const trip = (plan: Flight | null) => ({
+    action: plan ? actionOf(plan) : reasonOf(own.flight, id, now),
+    arriveAt: plan && plan.legs.at(-1)!.arriveAt,
+  });
+
+  if (kind === "rock") {
+    const rock = findRock(id);
+    if (!rock) return null;
+    const { name, price } = MINERALS[rock.mineral];
+    const plan = planMining(own.flight, rock, now);
+    const possible = plan && startMining(assets, rock, plan.startAt, now);
+    const away = rock.systemId === system.id ? ` · ${formatDistance(distance(here.position, rock.position))}` : "";
+    let action = plan?.flight === own.flight ? "Mine" : "Approach and mine";
+    if (!plan) action = isDriveEngaged(own.flight, now) ? "Drive engaged" : "Not reachable";
+    else if (!possible) {
+      const chosen = assets.mining?.rockId === id && now < assets.mining.endAt;
+      action = !chosen ? "Hold full" : now < assets.mining!.startAt ? "On course" : "Mining";
+    }
+    return {
+      name: `${name} asteroid`,
+      details: `${formatCredits(price)} per unit${away}`,
+      action,
+      arriveAt: possible ? plan.startAt : null,
+      order: () => orders.mine(id),
+    };
+  }
 
   if (kind === "ship") {
     const ship = ships[id];
@@ -46,14 +86,14 @@ function targetOf({ kind, id }: Selection, own: Ship, ships: Record<string, Ship
         : `In the ${findSystem(there.systemId)!.name} system`;
     return {
       name: ship.name,
-      details: `${describeFlight(ship.flight, now)} · ${away}`,
-      plan: planApproach(own.flight, own.id, ship.flight, now),
+      details: `${describeShip(ship, now)} · ${away}`,
+      ...trip(planApproach(own.flight, own.id, ship.flight, now)),
       order: () => orders.approach(id),
     };
   }
 
   const place = findPlace(id)!;
-  const common = { plan: planCourse(own.flight, own.id, place, now), order: () => orders.setCourse(id) };
+  const common = { ...trip(planCourse(own.flight, own.id, place, now)), order: () => orders.setCourse(id) };
   if (place.systemId !== system.id) {
     const target = findSystem(place.systemId)!;
     const lightYears = distance(system.galaxyPosition, target.galaxyPosition).toFixed(1);
@@ -68,31 +108,32 @@ export function TargetPanel({ own, now }: { own: Ship; now: number }) {
   const selection = useUi((state) => state.selection);
   const ships = useGame((state) => state.ships);
   const online = useGame((state) => state.status === "online");
-  const target = selection && targetOf(selection, own, ships, now);
+  const assets = useGame((state) => state.assets);
+  const target = selection && targetOf(selection, { own, assets, ships, now });
   if (!target) return null;
 
-  const { name, details, plan, order } = target;
+  const { name, details, action, arriveAt, order } = target;
   return (
     <section className="panel target" aria-label="Target">
       <div className="target-text">
         <strong>{name}</strong>
         <span className="muted">
           {details}
-          {plan && ` · ${formatDuration(plan.legs.at(-1)!.arriveAt - now)}`}
+          {arriveAt !== null && arriveAt > now && ` · ${formatDuration(arriveAt - now)}`}
         </span>
       </div>
       <button
         type="button"
         className="primary"
-        disabled={!plan || !online}
+        disabled={arriveAt === null || !online}
         onClick={() => {
           leaveHelm();
           order();
           select(null);
-          setMapOpen(false);
+          if (useUi.getState().open === "map") closeMenu();
         }}
       >
-        {plan ? actionOf(plan) : reasonOf(own.flight, selection.id, now)}
+        {action}
       </button>
       <button type="button" aria-label="Clear target" onClick={() => select(null)}>
         ✕

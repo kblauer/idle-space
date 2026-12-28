@@ -19,6 +19,10 @@ services:
     image: idle-space
     environment:
       DATABASE_URL: postgres://idle:idle@db:5432/idle
+      BASE_URL: http://localhost:8080
+      # Tests cannot sign in with Google. Neither setting belongs on a public server.
+      GUEST_LOGIN: "true"
+      AUTH_SECRET: only-for-the-local-stack-and-its-tests
     ports:
       - "127.0.0.1:8080:2567"
     depends_on:

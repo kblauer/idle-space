@@ -1,3 +1,4 @@
+import { type Rock, rockReach, rocksOf } from "./asteroids";
 import {
   BAY,
   findPlace,
@@ -32,6 +33,10 @@ const BRAKE_MS = 3_600;
 
 /** Approaching ships stop this far from each other. */
 const APPROACH_GAP = 150;
+/** Mining works up to this far from a rock's surface. */
+const MINING_RANGE = 1_000;
+/** Distance to the surface at which the autopilot stops to mine. */
+const MINING_GAP = 200;
 const STATION_CLEARANCE = STATION_RADIUS * 1.05;
 
 /** Follows a fixed path. */
@@ -247,6 +252,26 @@ export function planApproach(flight: Flight, shipId: string, target: Flight, now
   return plan.finish(null);
 }
 
+export function isInMiningRange(flight: Flight, rock: Rock, now: number): boolean {
+  const { systemId, position } = sampleFlight(flight, now);
+  return systemId === rock.systemId && distance(position, rock.position) <= rockReach(rock) + MINING_RANGE;
+}
+
+/**
+ * Gets a ship ready to mine: the same flight if it already waits in range, or else a trip to the rock. Mining can
+ * start at `startAt`. Null when a drive is engaged or the rock is in another system.
+ */
+export function planMining(flight: Flight, rock: Rock, now: number): { flight: Flight; startAt: number } | null {
+  const { leg, systemId, velocity, arrived } = sampleFlight(flight, now);
+  if (systemId !== rock.systemId || isDriveEngaged(flight, now)) return null;
+  const waiting = arrived || (leg.mode === "helm" && leg.throttle === 0 && length(velocity) < 5);
+  if (waiting && isInMiningRange(flight, rock, now)) return { flight, startAt: now };
+  const plan = new Planner(flight, now);
+  plan.flyTo(spotBeside(rock, plan.system, plan.position));
+  const trip = plan.finish(null);
+  return { flight: trip, startAt: trip.legs.at(-1)!.arriveAt };
+}
+
 /** Leaves the station and waits in front of the entrance. */
 export function planUndock(flight: Flight, now: number): Flight | null {
   if (!dockedAt(flight, now)) return null;
@@ -410,6 +435,25 @@ function centreLine(station: Station, position: Vec3): Vec3 {
   return fromStation(station, { x: 0, y: 0, z: Math.min(z + 150, GATE_DISTANCE) });
 }
 
+/** On the side of the rock that faces the ship, unless another rock is there. */
+function spotBeside(rock: Rock, system: StarSystem, from: Vec3): Vec3 {
+  const towards = normalize(sub(from, rock.position));
+  const spots = [0, 1, -1, 3, -3].map((lift) => {
+    const direction = normalize({ ...towards, y: towards.y + lift });
+    return add(rock.position, scale(direction, rockReach(rock) + MINING_GAP));
+  });
+  const others = rocksNear(system, rock.position).filter((other) => other !== rock);
+  const isFree = (spot: Vec3) => others.every((other) => distance(spot, other.position) > rockReach(other) + 50);
+  return spots.find(isFree) ?? spots[0]!;
+}
+
+function rocksNear(system: StarSystem, position: Vec3): readonly Rock[] {
+  const field = system.places.find(
+    (place) => place.kind === "asteroids" && distance(place.position, position) < place.radius * 1.5,
+  );
+  return field?.kind === "asteroids" ? rocksOf(field) : [];
+}
+
 function clearanceOf(place: Place): number {
   switch (place.kind) {
     case "station":
@@ -423,20 +467,37 @@ function clearanceOf(place: Place): number {
   }
 }
 
+interface Obstacle {
+  position: Vec3;
+  clearance: number;
+}
+
 /** Points that lead from `from` to `to` around everything solid. Excludes `from`. */
-function route(system: StarSystem, from: Vec3, to: Vec3, depth = 0): Vec3[] {
+function route(system: StarSystem, from: Vec3, to: Vec3): Vec3[] {
+  const obstacles: Obstacle[] = system.places.map((place) => ({
+    position: place.position,
+    clearance: clearanceOf(place),
+  }));
+  // Rocks only matter at the ends of a trip: nothing crosses a field on its way to somewhere else.
+  for (const rock of new Set([...rocksNear(system, from), ...rocksNear(system, to)])) {
+    obstacles.push({ position: rock.position, clearance: rockReach(rock) });
+  }
+  return routeAround(obstacles, from, to, 0);
+}
+
+function routeAround(obstacles: readonly Obstacle[], from: Vec3, to: Vec3, depth: number): Vec3[] {
   let detour: Vec3 | undefined;
   let nearest = Infinity;
-  for (const place of system.places) {
-    const via = detourAround(place.position, clearanceOf(place), from, to);
-    const away = distance(from, place.position);
+  for (const { position, clearance } of obstacles) {
+    const via = detourAround(position, clearance, from, to);
+    const away = distance(from, position);
     if (via && away < nearest) {
       detour = via;
       nearest = away;
     }
   }
   if (!detour || depth >= 4) return [to];
-  return [...route(system, from, detour, depth + 1), ...route(system, detour, to, depth + 1)];
+  return [...routeAround(obstacles, from, detour, depth + 1), ...routeAround(obstacles, detour, to, depth + 1)];
 }
 
 /** Where the tangents from both ends to a sphere meet, or undefined if the straight line is clear. */

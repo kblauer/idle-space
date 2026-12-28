@@ -1,15 +1,25 @@
 import { Client, type Room } from "@colyseus/sdk";
-import { CLOSE_REPLACED, GALAXY_ROOM, type HelmOrder, MSG } from "@idle/shared";
+import {
+  type Assets,
+  type Cargo,
+  CLOSE_REPLACED,
+  GALAXY_ROOM,
+  type HelmOrder,
+  MSG,
+  type NameResult,
+  type Welcome,
+} from "@idle/shared";
+import { loadAccount, renewSession } from "./account";
 import { setClockOffset, type Ship, useGame } from "./store";
-import { pilotToken } from "./token";
 
 interface SyncedState {
-  ships?: { forEach(callback: (ship: { name: string; flight: string }, id: string) => void): void };
+  ships?: { forEach(callback: (ship: { name: string; flight: string; mining: string }, id: string) => void): void };
 }
 
 const CLOCK_SYNC_INTERVAL_MS = 60_000;
 const MAX_RETRY_MS = 10_000;
 
+// The session cookie identifies the pilot. Browsers send it to every port of a host.
 // In development Vite serves the page and the game server runs on its own port.
 const endpoint = import.meta.env.DEV ? `http://${location.hostname}:2567` : location.origin;
 const client = new Client(endpoint);
@@ -23,14 +33,31 @@ export const orders = {
   helm: (order: HelmOrder) => room?.send(MSG.helm, order),
   stop: () => room?.send(MSG.stop),
   undock: () => room?.send(MSG.undock),
+  mine: (rockId: string) => room?.send(MSG.mine, rockId),
+  sell: (cargo: Cargo) => room?.send(MSG.sell, cargo),
 };
 
-/** Keeps the pilot connected until another tab or device takes over. */
+export async function rename(name: string): Promise<NameResult> {
+  try {
+    return (await room?.request(MSG.rename, name)) ?? "failed";
+  } catch {
+    return "failed";
+  }
+}
+
+/** Keeps the pilot connected until another tab or device takes over, or until the player has to sign in or choose a name. */
 export async function connect(): Promise<void> {
+  void renewSession();
   for (let attempt = 0; ; attempt++) {
     useGame.setState({ status: "connecting" });
     try {
-      const joined: Room = await client.joinOrCreate(GALAXY_ROOM, { token: pilotToken() });
+      const account = await loadAccount();
+      useGame.setState({ account });
+      if (!account.signedIn || !account.name) {
+        useGame.setState({ status: account.signedIn ? "unnamed" : "signedOut" });
+        return;
+      }
+      const joined: Room = await client.joinOrCreate(GALAXY_ROOM);
       attempt = 0;
       if ((await play(joined)) === CLOSE_REPLACED) {
         useGame.setState({ status: "replaced" });
@@ -56,9 +83,10 @@ async function play(joined: Room): Promise<number> {
     joined.onLeave((code) => resolve(code));
   });
   joined.onError((code, message) => console.warn("Room error", code, message));
-  joined.onMessage("welcome", ({ playerId }: { playerId: string }) => {
-    useGame.setState({ playerId, status: "online" });
+  joined.onMessage(MSG.welcome, ({ playerId, assets }: Welcome) => {
+    useGame.setState({ playerId, assets, status: "online" });
   });
+  joined.onMessage(MSG.assets, (assets: Assets) => useGame.setState({ assets }));
   joined.onStateChange((state: SyncedState) => useGame.setState({ ships: readShips(state) }));
 
   void syncClock(joined);
@@ -73,9 +101,13 @@ async function play(joined: Room): Promise<number> {
 function readShips(state: SyncedState): Record<string, Ship> {
   const known = useGame.getState().ships;
   const ships: Record<string, Ship> = {};
-  state.ships?.forEach(({ name, flight }, id) => {
+  state.ships?.forEach(({ name, flight, mining }, id) => {
     const ship = known[id];
-    ships[id] = ship?.source === flight ? ship : { id, name, flight: JSON.parse(flight), source: flight };
+    const source = flight + mining;
+    ships[id] =
+      ship?.source === source && ship.name === name
+        ? ship
+        : { id, name, flight: JSON.parse(flight), mining: JSON.parse(mining), source };
   });
   return ships;
 }

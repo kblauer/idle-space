@@ -1,23 +1,34 @@
-import type { Flight } from "@idle/shared";
+import type { Account, Assets, Flight, MiningJob } from "@idle/shared";
 import { create } from "zustand";
 
 export interface Ship {
   id: string;
   name: string;
   flight: Flight;
-  /** The flight as received. */
+  mining: MiningJob | null;
+  /** The flight and the mining job as received. */
   source: string;
 }
 
-export type Status = "connecting" | "online" | "replaced";
+/** `signedOut` and `unnamed` wait for the player. */
+export type Status = "connecting" | "signedOut" | "unnamed" | "online" | "replaced";
 
 interface GameState {
   status: Status;
+  account: Account | null;
   playerId: string | null;
+  /** The pilot's own. */
+  assets: Assets;
   ships: Record<string, Ship>;
 }
 
-export const useGame = create<GameState>()(() => ({ status: "connecting", playerId: null, ships: {} }));
+export const useGame = create<GameState>()(() => ({
+  status: "connecting",
+  account: null,
+  playerId: null,
+  assets: { credits: 0, cargo: {}, mining: null },
+  ships: {},
+}));
 
 let clockOffset = 0;
 

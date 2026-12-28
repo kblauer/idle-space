@@ -3,7 +3,7 @@ import { orders } from "../net/connection";
 import { serverNow, type Ship, useGame } from "../net/store";
 import { frame } from "../scene/frame";
 import { type Action, actionOfKey } from "./bindings";
-import { useUi } from "./state";
+import { toggleMenu, useUi } from "./state";
 
 /** Radians per second at full deflection. */
 const TURN_RATE = 0.9;
@@ -104,19 +104,20 @@ export function listenToKeys(): () => void {
   const { signal } = controller;
   const down = (event: KeyboardEvent) => {
     if (event.ctrlKey || event.metaKey || event.altKey) return;
-    const { mapOpen, settingsOpen, helm } = useUi.getState();
+    const { open, helm } = useUi.getState();
     if (event.code === "Escape") {
-      if (settingsOpen) useUi.setState({ settingsOpen: false });
-      else useUi.setState(mapOpen ? { mapOpen: false } : { selection: null });
+      useUi.setState(open ? { open: null } : { selection: null });
       return;
     }
     const action = actionOfKey(event.code);
-    if (!action || settingsOpen || (mapOpen && action !== "map")) return;
-    // The throttle slider handles arrow keys itself.
-    if (event.target instanceof HTMLInputElement && event.code.startsWith("Arrow")) return;
+    if (!action || open === "settings" || (open === "map" && action !== "map")) return;
+    // The throttle slider handles arrow keys itself, and other fields need all keys.
+    if (event.target instanceof HTMLInputElement && (event.target.type !== "range" || event.code.startsWith("Arrow"))) {
+      return;
+    }
     event.preventDefault();
     if (action === "map") {
-      if (!event.repeat) useUi.setState({ mapOpen: !mapOpen });
+      if (!event.repeat) toggleMenu("map");
     } else if (action === "stop") {
       if (helm) useUi.setState({ throttle: 0 });
     } else {
@@ -127,8 +128,7 @@ export function listenToKeys(): () => void {
   const up = (event: KeyboardEvent) => {
     pressed.delete(event.code);
     // Space would also click the focused button, if it is used for flying.
-    const { mapOpen, settingsOpen } = useUi.getState();
-    if (event.code === "Space" && !mapOpen && !settingsOpen && actionOfKey("Space")) event.preventDefault();
+    if (event.code === "Space" && !useUi.getState().open && actionOfKey("Space")) event.preventDefault();
   };
   addEventListener("keydown", down, { signal });
   addEventListener("keyup", up, { signal });

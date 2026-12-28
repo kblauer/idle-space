@@ -13,7 +13,7 @@ import {
 import { useEffect, useRef, useState } from "react";
 import type { Ship } from "../net/store";
 import { useSystemId } from "../scene/frame";
-import { select, setMapOpen, useUi } from "./state";
+import { closeMenu, select, useUi } from "./state";
 import { TargetPanel } from "./TargetPanel";
 
 /** In percent of the chart, from its top left corner. */
@@ -42,7 +42,7 @@ export function MapView({ own, now }: { own: Ship; now: number }) {
           </button>
         </div>
         <strong>{mode === "system" ? `${system.name} system` : "Nearby systems"}</strong>
-        <button type="button" aria-label="Close map" onClick={() => setMapOpen(false)}>
+        <button type="button" aria-label="Close map" onClick={closeMenu}>
           ✕
         </button>
       </header>
@@ -62,9 +62,8 @@ export function MapView({ own, now }: { own: Ship; now: number }) {
 
 /** Orbits are on a logarithmic scale: the outermost is often 15 times as wide as the innermost. */
 function SystemChart({ system, here }: { system: StarSystem; here: Vec3 }) {
-  const orbits = system.places
-    .filter((place) => place.kind === "planet" || place.kind === "asteroids")
-    .map((place) => length(place.position));
+  const orbiting = system.places.filter((place) => place.kind === "planet" || place.kind === "asteroids");
+  const orbits = orbiting.map((place) => length(place.position));
   const [min, max] = [Math.min(...orbits), Math.max(...orbits)];
   const radiusOf = (metres: number) =>
     metres < min ? (metres / min) * 15 : 15 + 28 * Math.min(1.1, Math.log(metres / min) / Math.log(max / min));
@@ -88,8 +87,8 @@ function SystemChart({ system, here }: { system: StarSystem; here: Vec3 }) {
   return (
     <div className="chart">
       <svg viewBox="0 0 100 100" aria-hidden="true">
-        {orbits.map((orbit) => (
-          <circle key={orbit} cx={CENTER} cy={CENTER} r={radiusOf(orbit)} />
+        {orbiting.map(({ id, kind, position }) => (
+          <circle key={id} className={`orbit-${kind}`} cx={CENTER} cy={CENTER} r={radiusOf(length(position))} />
         ))}
       </svg>
       {system.places.map((place) => (

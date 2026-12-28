@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import { type Browser, expect, type Page, test } from "@playwright/test";
 
 /**
@@ -20,9 +21,12 @@ async function launchPilot(browser: Browser) {
     if (message.type() === "error") errors.push(message.text());
   });
   await page.goto("/");
-  const ownName = page.getByTestId("own-name");
-  await expect(ownName).toHaveText(/^Pilot-/);
-  return { context, page, errors, name: await ownName.innerText() };
+  await page.getByRole("button", { name: "Continue as test pilot" }).click();
+  const name = `Test ${randomBytes(4).toString("hex")}`;
+  await page.getByRole("textbox", { name: "Username" }).fill(name);
+  await page.getByRole("button", { name: "Board your ship" }).click();
+  await expect(page.getByTestId("own-name")).toHaveText(name);
+  return { context, page, errors, name };
 }
 
 async function openMap(page: Page) {
@@ -30,10 +34,37 @@ async function openMap(page: Page) {
   return page.getByRole("dialog", { name: "Map" });
 }
 
+/** Points at many places in the scene and clicks the closest asteroid. Returns the name of its mineral. */
+async function chooseAsteroid(page: Page): Promise<string> {
+  const { width, height } = page.viewportSize()!;
+  const hint = page.getByRole("tooltip");
+  let chosen = "";
+  // The camera still turns for a few seconds after the arrival, so the first click can miss.
+  await expect(async () => {
+    const found: { x: number; y: number; mineral: string; kilometres: number }[] = [];
+    for (let y = height * 0.1; y < height * 0.7; y += height / 24) {
+      for (let x = width * 0.25; x < width; x += width / 24) {
+        await page.mouse.move(x, y);
+        if (!(await hint.isVisible())) continue;
+        const [, mineral, kilometres] = /^([A-Z][a-z]+)\s*([\d.]+) km/.exec(await hint.innerText()) ?? [];
+        if (mineral) found.push({ x, y, mineral, kilometres: Number(kilometres) });
+      }
+    }
+    found.sort((a, b) => a.kilometres - b.kilometres);
+    expect(found).not.toEqual([]);
+    const { x, y, mineral } = found[0]!;
+    await page.mouse.click(x, y);
+    await expect(page.getByRole("region", { name: "Target" })).toContainText(`${mineral} asteroid`, { timeout: 2_000 });
+    chosen = mineral;
+  }).toPass({ timeout: 60_000 });
+  return chosen;
+}
+
 test("two pilots see each other travel, and a trip survives a reload", async ({ browser }, testInfo) => {
   test.slow();
   const a = await launchPilot(browser);
   const b = await launchPilot(browser);
+  await b.page.getByRole("button", { name: "Pilots" }).click();
   const seenByB = b.page.getByRole("listitem").filter({ hasText: a.name });
   const trip = a.page.getByTestId("own-trip");
 
@@ -106,7 +137,7 @@ test("a pilot rebinds a key, and it is kept after a reload", async ({ browser })
   await expect(settings).toBeHidden();
 
   await page.reload();
-  await expect(page.getByTestId("own-name")).toHaveText(/^Pilot-/);
+  await expect(page.getByTestId("own-name")).toBeVisible();
   await page.keyboard.press("m");
   await expect(map).toBeHidden();
   await page.keyboard.press("w");
@@ -120,4 +151,73 @@ test("a pilot rebinds a key, and it is kept after a reload", async ({ browser })
   await expect(throttleKey).toHaveText("W");
   expect(errors).toEqual([]);
   await context.close();
+});
+
+test("a pilot mines an asteroid, finds the ore aboard after a reload, and sells it", async ({ browser }, testInfo) => {
+  // Two trips across the system.
+  test.setTimeout(240_000);
+  const { context, page, errors } = await launchPilot(browser);
+  const trip = page.getByTestId("own-trip");
+  const cargo = page.getByRole("dialog", { name: "Cargo" });
+  await expect(page.getByRole("button", { name: "Sell" })).toBeEnabled();
+
+  let map = await openMap(page);
+  await map.getByRole("button", { name: "The Drift" }).click();
+  await map.getByRole("button", { name: "Engage FTL drive" }).click();
+  await expect(trip).toHaveText("Near The Drift", { timeout: 60_000 });
+  await expect(page.getByRole("button", { name: "Sell" })).toBeDisabled();
+
+  const mineral = await chooseAsteroid(page);
+  await page.getByRole("button", { name: "Approach and mine" }).click();
+  await expect(trip).toHaveText(`Approaching ${mineral} asteroid`);
+  await expect(trip).toHaveText(`Mining ${mineral}`, { timeout: 90_000 });
+  await testInfo.attach("mining", { body: await page.screenshot(), contentType: "image/png" });
+
+  await page.reload();
+  await expect(trip).toHaveText(`Mining ${mineral}`);
+  await page.getByRole("button", { name: "Cargo" }).click();
+  await expect(cargo.getByRole("row", { name: new RegExp(`^${mineral} [1-9]`) })).toBeVisible();
+  await page.getByRole("button", { name: "Close cargo" }).click();
+  await page.getByRole("button", { name: "Stop mining" }).click();
+  await expect(trip).toHaveText("Holding position in Meridian");
+
+  map = await openMap(page);
+  await map.getByRole("button", { name: "Haven Station" }).click();
+  await map.getByRole("button", { name: "Engage FTL drive" }).click();
+  await expect(trip).toHaveText("Docked at Haven Station", { timeout: 90_000 });
+  await expect(page.getByTestId("credits")).toHaveText("0 cr");
+  await page.getByRole("button", { name: "Sell" }).click();
+  await page.getByRole("button", { name: /^Sell for [1-9]/ }).click();
+  await expect(page.getByTestId("credits")).toHaveText(/^[1-9]/);
+  await expect(page.getByText("The hold is empty.")).toBeVisible();
+
+  expect(errors).toEqual([]);
+  await context.close();
+});
+
+test("a pilot changes their username, but not to a taken one", async ({ browser }) => {
+  test.slow();
+  const a = await launchPilot(browser);
+  const b = await launchPilot(browser);
+  await b.page.getByRole("button", { name: "Account" }).click();
+  const account = b.page.getByRole("dialog", { name: "Account" });
+  const username = account.getByRole("textbox", { name: "Username" });
+  const change = account.getByRole("button", { name: "Change username" });
+
+  await username.fill(a.name.toUpperCase());
+  await change.click();
+  await expect(account.getByRole("status")).toHaveText("Another pilot already has this name.");
+  // Contains keys that would steer the ship or open the map.
+  const name = `Wasd M ${randomBytes(3).toString("hex")}`;
+  await username.fill("");
+  await username.pressSequentially(name);
+  await change.click();
+  await expect(b.page.getByTestId("own-name")).toHaveText(name);
+
+  await account.getByRole("button", { name: "Sign out" }).click();
+  await expect(b.page.getByRole("button", { name: "Continue as test pilot" })).toBeVisible();
+  // Signing out must not be logged as an error either.
+  expect([...a.errors, ...b.errors]).toEqual([]);
+  await a.context.close();
+  await b.context.close();
 });

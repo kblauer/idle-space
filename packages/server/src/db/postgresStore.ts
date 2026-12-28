@@ -1,48 +1,48 @@
-import type { Flight } from "@idle/shared";
-import { and, eq, isNull, or, sql } from "drizzle-orm";
-import { drizzle } from "drizzle-orm/postgres-js";
-import postgres from "postgres";
-import type { PlayerRecord, PlayerStore } from "../store";
+import { and, eq, lt } from "drizzle-orm";
+import type { PlayerProgress, PlayerRecord, PlayerStore } from "../store";
+import type { Database } from "./database";
 import { players } from "./schema";
 
-const columns = { id: players.id, name: players.name, flight: players.flight };
+const columns = {
+  id: players.id,
+  name: players.name,
+  flight: players.flight,
+  credits: players.credits,
+  cargo: players.cargo,
+  mining: players.mining,
+  revision: players.revision,
+};
+const UNIQUE_VIOLATION = "23505";
 
 export class PostgresPlayerStore implements PlayerStore {
-  private readonly client: postgres.Sql;
-  private readonly db;
+  constructor(private readonly db: Database) {}
 
-  constructor(url: string) {
-    this.client = postgres(url, { max: 10, connect_timeout: 10 });
-    this.db = drizzle(this.client);
+  async load(userId: string): Promise<PlayerRecord | null> {
+    const [player] = await this.db.select(columns).from(players).where(eq(players.userId, userId));
+    return player ?? null;
   }
 
-  async loadOrCreate(tokenHash: string, fresh: PlayerRecord): Promise<PlayerRecord> {
-    // Insert first: two simultaneous first contacts must end up with one pilot.
-    const [created] = await this.db
-      .insert(players)
-      .values({ ...fresh, tokenHash })
-      .onConflictDoNothing({ target: players.tokenHash })
-      .returning(columns);
-    if (created) return created;
-
-    const [existing] = await this.db.select(columns).from(players).where(eq(players.tokenHash, tokenHash));
-    if (!existing) throw new Error("Player vanished between insert and select");
-    return existing;
+  async create(userId: string, name: string): Promise<PlayerRecord | null> {
+    // Insert first: of two simultaneous attempts, for the same user or the same name, one must win.
+    const [created] = await this.db.insert(players).values({ userId, name }).onConflictDoNothing().returning(columns);
+    return created ?? this.load(userId);
   }
 
-  async saveFlight(playerId: string, flight: Flight): Promise<void> {
+  async rename(playerId: string, name: string): Promise<boolean> {
+    try {
+      await this.db.update(players).set({ name }).where(eq(players.id, playerId));
+      return true;
+    } catch (error) {
+      if (((error as Error).cause as { code?: string } | undefined)?.code === UNIQUE_VIOLATION) return false;
+      throw error;
+    }
+  }
+
+  async save(playerId: string, progress: PlayerProgress): Promise<void> {
     await this.db
       .update(players)
-      .set({ flight })
-      .where(
-        and(
-          eq(players.id, playerId),
-          or(
-            isNull(players.flight),
-            sql`(${players.flight}->'legs'->0->>'departAt')::bigint <= ${flight.legs[0]!.departAt}`,
-          ),
-        ),
-      );
+      .set(progress)
+      .where(and(eq(players.id, playerId), lt(players.revision, progress.revision)));
   }
 
   async check(): Promise<void> {
@@ -51,6 +51,6 @@ export class PostgresPlayerStore implements PlayerStore {
   }
 
   async close(): Promise<void> {
-    await this.client.end({ timeout: 5 });
+    await this.db.$client.end({ timeout: 5 });
   }
 }

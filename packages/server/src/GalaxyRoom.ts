@@ -1,144 +1,230 @@
-import { createHash, randomUUID } from "node:crypto";
-import { type Client, Room, ServerError } from "@colyseus/core";
+import { type AuthContext, type Client, Room, ServerError } from "@colyseus/core";
 import {
+  type Assets,
   CLOSE_REPLACED,
+  dockedAt,
   findPlace,
+  findRock,
   type Flight,
-  type JoinOptions,
-  isToken,
   MSG,
+  type NameResult,
   parkedAt,
+  parseCargo,
   parseHelmOrder,
+  parseName,
   planApproach,
   planCourse,
   planHelm,
+  planMining,
   planUndock,
   releaseHelm,
   sampleFlight,
+  sellCargo,
   START_STATION_ID,
+  startMining,
+  stopMining,
+  type Welcome,
 } from "@idle/shared";
+import type { Auth } from "./auth";
 import { GalaxyState, ShipState } from "./state";
 import type { PlayerRecord, PlayerStore } from "./store";
 
 /** Helm orders arrive many times per second. A crash may lose this much manual flying. */
 const HELM_SAVE_INTERVAL_MS = 10_000;
 
-function freshPlayer(): PlayerRecord {
-  const id = randomUUID();
-  return { id, name: `Pilot-${id.slice(0, 5).toUpperCase()}`, flight: null };
+interface Pilot {
+  id: string;
+  name: string;
+  flight: Flight;
+  assets: Assets;
+  revision: number;
+  /** The one connection that controls the ship. Null while the pilot is offline. */
+  client: Client | null;
+  helmSavedAt: number;
+}
+
+/** What an order changes. */
+type Change = Partial<Pick<Pilot, "flight" | "assets">>;
+
+interface GalaxyOptions {
+  store: PlayerStore;
+  auth: Auth;
 }
 
 /** Holds the ships of all connected pilots. */
 export class GalaxyRoom extends Room<{ state: GalaxyState }> {
   override state = new GalaxyState();
   override maxMessagesPerSecond = 30;
+  // Keeps `pilots` when the last one leaves.
+  override autoDispose = false;
 
   private store!: PlayerStore;
-  /** Player id -> the one connection that controls the ship. */
-  private readonly pilots = new Map<string, Client>();
-  /** The synced state holds these as JSON. */
-  private readonly flights = new Map<string, Flight>();
-  private readonly helmSavedAt = new Map<string, number>();
+  private auth!: Auth;
+  /**
+   * Everyone who was online since the server started. They are kept after they leave, because what the store has may
+   * be older: a pilot can return while the last save is still on its way.
+   */
+  private readonly pilots = new Map<string, Pilot>();
 
-  /** `store` comes from the room definition, which overrides client options. */
-  override onCreate({ store }: { store: PlayerStore }) {
+  /** The options come from the room definition, which overrides client options. */
+  override onCreate({ store, auth }: GalaxyOptions) {
     this.store = store;
+    this.auth = auth;
     this.onMessage(MSG.time, () => Date.now());
-    this.onOrder(MSG.setCourse, (flight, now, id, placeId) => {
+    this.onMessage(MSG.rename, (client: Client, name: unknown) => this.rename(client, name));
+
+    this.onFlightOrder(MSG.setCourse, ({ flight, id }, now, placeId) => {
       const place = findPlace(placeId);
       return place ? planCourse(flight, id, place, now) : null;
     });
-    this.onOrder(MSG.approach, (flight, now, id, shipId) => {
-      const target = this.flights.get(shipId as string);
-      return target && shipId !== id ? planApproach(flight, id, target, now) : null;
+    this.onFlightOrder(MSG.approach, ({ flight, id }, now, shipId) => {
+      const target = this.pilots.get(shipId as string);
+      return target?.client && shipId !== id ? planApproach(flight, id, target.flight, now) : null;
     });
-    this.onOrder(MSG.helm, (flight, now, _id, payload) => {
+    this.onFlightOrder(MSG.helm, ({ flight }, now, payload) => {
       const order = parseHelmOrder(payload);
       return order ? planHelm(flight, order.heading, order.throttle, now) : null;
     });
-    this.onOrder(MSG.stop, (flight, now) => {
+    this.onFlightOrder(MSG.stop, ({ flight, assets }, now) => {
       const { arrived, heading } = sampleFlight(flight, now);
-      return arrived ? null : planHelm(flight, heading, 0, now);
+      if (arrived) return assets.mining && flight;
+      return planHelm(flight, heading, 0, now);
     });
-    this.onOrder(MSG.undock, (flight, now) => planUndock(flight, now));
+    this.onFlightOrder(MSG.undock, ({ flight }, now) => planUndock(flight, now));
+
+    this.onOrder(MSG.mine, ({ flight, assets }, now, rockId) => {
+      const rock = findRock(rockId);
+      const plan = rock && planMining(flight, rock, now);
+      const next = plan && startMining(assets, rock, plan.startAt, now);
+      return next ? { flight: plan.flight, assets: next } : null;
+    });
+    this.onOrder(MSG.sell, ({ flight, assets }, now, payload) => {
+      const cargo = parseCargo(payload);
+      const next = cargo && dockedAt(flight, now) && sellCargo(assets, cargo, now);
+      return next ? { assets: next } : null;
+    });
   }
 
-  /** `plan` returns the new flight, or null to ignore the order. Payloads are unchecked client input. */
-  private onOrder(
-    type: string,
-    plan: (flight: Flight, now: number, playerId: string, payload: unknown) => Flight | null,
-  ): void {
+  /** `decide` returns what changes, or null to ignore the order. Payloads are unchecked client input. */
+  private onOrder(type: string, decide: (pilot: Pilot, now: number, payload: unknown) => Change | null): void {
     this.onMessage(type, async (client: Client, payload: unknown) => {
-      const playerId = playerIdOf(client);
-      if (!playerId || this.pilots.get(playerId) !== client) return;
+      const pilot = this.pilotOf(client);
+      if (!pilot) return;
       const now = Date.now();
-      const flight = plan(this.flights.get(playerId)!, now, playerId, payload);
-      if (!flight) return;
-      this.setFlight(playerId, flight);
-      if (type === MSG.helm) {
-        if (now - (this.helmSavedAt.get(playerId) ?? 0) < HELM_SAVE_INTERVAL_MS) return;
-        this.helmSavedAt.set(playerId, now);
+      const change = decide(pilot, now, payload);
+      if (!change) return;
+      this.apply(pilot, change);
+      if (type === MSG.helm && !change.assets) {
+        if (now - pilot.helmSavedAt < HELM_SAVE_INTERVAL_MS) return;
+        pilot.helmSavedAt = now;
       }
-      // Saved with every other order, so a crash or deploy does not lose trips.
-      await this.save(playerId, releaseHelm(flight, now));
+      // Saved with every other order, so a crash or deploy does not lose progress.
+      await this.save(pilot);
     });
   }
 
-  override async onAuth(_client: Client, options: Partial<JoinOptions> | undefined): Promise<PlayerRecord> {
-    if (!isToken(options?.token)) throw new ServerError(400, "Invalid pilot token");
-    const tokenHash = createHash("sha256").update(options.token).digest("hex");
+  /** An order that moves the ship, which also ends mining. */
+  private onFlightOrder(type: string, plan: (pilot: Pilot, now: number, payload: unknown) => Flight | null): void {
+    this.onOrder(type, (pilot, now, payload) => {
+      const flight = plan(pilot, now, payload);
+      if (!flight) return null;
+      return pilot.assets.mining ? { flight, assets: stopMining(pilot.assets, now) } : { flight };
+    });
+  }
+
+  override async onAuth(_client: Client, _options: unknown, { headers }: AuthContext): Promise<PlayerRecord> {
+    let player: PlayerRecord | null;
     try {
-      return await this.store.loadOrCreate(tokenHash, freshPlayer());
+      const userId = await this.auth.userIdOf(headers);
+      player = userId ? await this.store.load(userId) : null;
     } catch (error) {
       // Database errors contain queries and values, so clients only get a generic message.
       console.error("Could not load pilot", error);
       throw new ServerError(503, "Could not load pilot");
     }
+    if (!player) throw new ServerError(401, "Sign in and choose a username first");
+    return player;
   }
 
   override onJoin(client: Client, _options: unknown, player: PlayerRecord) {
+    const now = Date.now();
     client.userData = { playerId: player.id };
-    const previous = this.pilots.get(player.id);
-    this.pilots.set(player.id, client);
-    if (previous) {
-      // Same pilot, newer connection: keep the live ship and hand over control.
-      previous.leave(CLOSE_REPLACED, "Connected from another tab or device");
-      this.setFlight(player.id, releaseHelm(this.flights.get(player.id)!, Date.now()));
-    } else {
-      const flight = player.flight ?? parkedAt(findPlace(START_STATION_ID)!, player.id, Date.now());
-      this.flights.set(player.id, flight);
-      this.state.ships.set(player.id, new ShipState({ name: player.name, flight: JSON.stringify(flight) }));
+    let pilot = this.pilots.get(player.id);
+    if (!pilot) {
+      const { id, name, credits, cargo, mining, revision } = player;
+      const flight = player.flight ?? parkedAt(findPlace(START_STATION_ID)!, id, now);
+      pilot = { id, name, flight, assets: { credits, cargo, mining }, revision, client: null, helmSavedAt: 0 };
+      this.pilots.set(id, pilot);
     }
-    client.send("welcome", { playerId: player.id });
+    const previous = pilot.client;
+    pilot.client = client;
+    // Same pilot, newer connection: keep the live ship and hand over control.
+    previous?.leave(CLOSE_REPLACED, "Connected from another tab or device");
+    pilot.flight = releaseHelm(pilot.flight, now);
+    client.send(MSG.welcome, { playerId: pilot.id, assets: pilot.assets } satisfies Welcome);
+    this.show(pilot);
   }
 
   override async onLeave(client: Client) {
-    const playerId = playerIdOf(client);
+    const pilot = this.pilotOf(client);
     // A replaced connection must not remove the ship its successor controls.
-    if (!playerId || this.pilots.get(playerId) !== client) return;
-    const flight = this.flights.get(playerId)!;
-    this.pilots.delete(playerId);
-    this.flights.delete(playerId);
-    this.helmSavedAt.delete(playerId);
-    this.state.ships.delete(playerId);
+    if (!pilot) return;
+    pilot.client = null;
+    this.state.ships.delete(pilot.id);
     // Everything but manual flying was saved when it was ordered.
-    if (flight.legs[0]!.mode === "helm") await this.save(playerId, releaseHelm(flight, Date.now()));
+    if (pilot.flight.legs[0]!.mode !== "helm") return;
+    pilot.flight = releaseHelm(pilot.flight, Date.now());
+    await this.save(pilot);
   }
 
-  private setFlight(playerId: string, flight: Flight): void {
-    this.flights.set(playerId, flight);
-    this.state.ships.get(playerId)!.flight = JSON.stringify(flight);
+  /** Undefined unless this connection controls the ship. */
+  private pilotOf(client: Client): Pilot | undefined {
+    const { playerId } = (client.userData ?? {}) as { playerId?: string };
+    const pilot = playerId ? this.pilots.get(playerId) : undefined;
+    return pilot?.client === client ? pilot : undefined;
   }
 
-  private async save(playerId: string, flight: Flight): Promise<void> {
+  private apply(pilot: Pilot, change: Change): void {
+    Object.assign(pilot, change);
+    if (change.assets) pilot.client?.send(MSG.assets, change.assets);
+    this.show(pilot);
+  }
+
+  /** Brings the state that everyone sees up to date. */
+  private show(pilot: Pilot): void {
+    const ship = this.state.ships.get(pilot.id);
+    const synced = {
+      name: pilot.name,
+      flight: JSON.stringify(pilot.flight),
+      mining: JSON.stringify(pilot.assets.mining),
+    };
+    if (ship) Object.assign(ship, synced);
+    else this.state.ships.set(pilot.id, new ShipState(synced));
+  }
+
+  private async rename(client: Client, payload: unknown): Promise<NameResult> {
+    const pilot = this.pilotOf(client);
+    if (!pilot) return "failed";
+    const name = parseName(payload);
+    if (!name) return "invalid";
     try {
-      await this.store.saveFlight(playerId, flight);
+      if (!(await this.store.rename(pilot.id, name))) return "taken";
     } catch (error) {
-      console.error("Could not save flight", error);
+      console.error("Could not rename pilot", error);
+      return "failed";
+    }
+    pilot.name = name;
+    if (pilot.client) this.show(pilot);
+    return "ok";
+  }
+
+  private async save(pilot: Pilot): Promise<void> {
+    pilot.revision++;
+    const { id, flight, assets, revision } = pilot;
+    try {
+      await this.store.save(id, { ...assets, flight: releaseHelm(flight, Date.now()), revision });
+    } catch (error) {
+      console.error("Could not save progress", error);
     }
   }
-}
-
-function playerIdOf(client: Client): string | undefined {
-  return (client.userData as { playerId: string } | undefined)?.playerId;
 }

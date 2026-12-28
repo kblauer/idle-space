@@ -1,17 +1,29 @@
-import type { Flight } from "@idle/shared";
+import { randomUUID } from "node:crypto";
+import type { Assets, Flight } from "@idle/shared";
 
-export interface PlayerRecord {
-  id: string;
-  name: string;
-  /** Null until the first order, and for pilots from before flights existed. */
+/** Everything that changes during play. Saved as a whole, so that ore and credits always match. */
+export interface PlayerProgress extends Assets {
+  /** Null until the first order. */
   flight: Flight | null;
+  /** Grows with every save. */
+  revision: number;
 }
 
+export interface PlayerRecord extends PlayerProgress {
+  id: string;
+  name: string;
+}
+
+/** Usernames are unique regardless of case. */
 export interface PlayerStore {
-  /** Returns the pilot for this token hash, creating it with `fresh` on first contact. */
-  loadOrCreate(tokenHash: string, fresh: PlayerRecord): Promise<PlayerRecord>;
-  /** Ignores flights older than the stored one, so out-of-order writes are harmless. */
-  saveFlight(playerId: string, flight: Flight): Promise<void>;
+  /** Null when the user has not chosen a username yet. */
+  load(userId: string): Promise<PlayerRecord | null>;
+  /** Returns the user's pilot, which may exist already, or null if the name is taken. */
+  create(userId: string, name: string): Promise<PlayerRecord | null>;
+  /** False if the name is taken. */
+  rename(playerId: string, name: string): Promise<boolean>;
+  /** Ignores revisions older than the stored one, so out-of-order writes are harmless. */
+  save(playerId: string, progress: PlayerProgress): Promise<void>;
   /** Rejects when the store is unusable. */
   check(): Promise<void>;
   close(): Promise<void>;
@@ -19,24 +31,43 @@ export interface PlayerStore {
 
 /** Development and test store. Everything is lost when the process exits. */
 export class MemoryPlayerStore implements PlayerStore {
-  private readonly byToken = new Map<string, PlayerRecord>();
+  private readonly byUser = new Map<string, PlayerRecord>();
 
-  async loadOrCreate(tokenHash: string, fresh: PlayerRecord): Promise<PlayerRecord> {
-    let record = this.byToken.get(tokenHash);
-    if (!record) {
-      record = { ...fresh };
-      this.byToken.set(tokenHash, record);
-    }
-    return { ...record };
+  async load(userId: string): Promise<PlayerRecord | null> {
+    const record = this.byUser.get(userId);
+    return record ? { ...record } : null;
   }
 
-  async saveFlight(playerId: string, flight: Flight): Promise<void> {
-    for (const record of this.byToken.values()) {
-      if (record.id !== playerId) continue;
-      if (!record.flight || record.flight.legs[0]!.departAt <= flight.legs[0]!.departAt) record.flight = flight;
-    }
+  async create(userId: string, name: string): Promise<PlayerRecord | null> {
+    const existing = await this.load(userId);
+    if (existing || this.isTaken(name)) return existing;
+    const id = randomUUID();
+    this.byUser.set(userId, { id, name, flight: null, credits: 0, cargo: {}, mining: null, revision: 0 });
+    return this.load(userId);
+  }
+
+  async rename(playerId: string, name: string): Promise<boolean> {
+    if (this.isTaken(name, playerId)) return false;
+    const record = this.find(playerId);
+    if (record) record.name = name;
+    return true;
+  }
+
+  async save(playerId: string, progress: PlayerProgress): Promise<void> {
+    const record = this.find(playerId);
+    if (record && record.revision < progress.revision) Object.assign(record, progress);
   }
 
   async check(): Promise<void> {}
   async close(): Promise<void> {}
+
+  private find(playerId: string): PlayerRecord | undefined {
+    return [...this.byUser.values()].find(({ id }) => id === playerId);
+  }
+
+  private isTaken(name: string, exceptId?: string): boolean {
+    return [...this.byUser.values()].some(
+      (record) => record.id !== exceptId && record.name.toLowerCase() === name.toLowerCase(),
+    );
+  }
 }

@@ -1,15 +1,31 @@
-import { dockedAt, isDriveEngaged, length, sampleFlight } from "@idle/shared";
+import {
+  cargoAt,
+  dockedAt,
+  HOLD_SIZE,
+  isDriveEngaged,
+  isMining,
+  length,
+  MINING_CYCLE_MS,
+  type MiningJob,
+  sampleFlight,
+  unitsIn,
+} from "@idle/shared";
 import { useEffect, useState } from "react";
 import { orders } from "../net/connection";
 import { serverNow, type Ship, useGame } from "../net/store";
-import { describeFlight, formatDuration, formatSpeed } from "./format";
+import { AccountWindow, ChooseName, SignIn } from "./Account";
+import { CargoWindow, SellWindow } from "./CargoWindows";
+import { describeShip, formatDuration, formatSpeed } from "./format";
 import { canSteer, leaveHelm, listenToKeys, takeHelm } from "./helm";
 import { HelmControls } from "./HelmControls";
 import { MapView } from "./MapView";
 import { Markers } from "./Markers";
+import { Menu } from "./Menu";
+import { RockHint } from "./RockHint";
 import { SettingsDialog } from "./SettingsDialog";
-import { select, setMapOpen, setSettingsOpen, useUi } from "./state";
+import { select, useUi } from "./state";
 import { TargetPanel } from "./TargetPanel";
+import { Window } from "./Window";
 
 /** Re-renders often enough for smooth timers and loading bars. */
 function useServerNow(): number {
@@ -23,72 +39,105 @@ function useServerNow(): number {
 
 export function Hud() {
   const status = useGame((state) => state.status);
-  if (status !== "replaced") {
-    return (
-      <>
-        <Markers />
-        <Panels online={status === "online"} />
-      </>
-    );
+  switch (status) {
+    case "signedOut":
+      return <SignIn />;
+    case "unnamed":
+      return <ChooseName />;
+    case "replaced":
+      return (
+        <div className="overlay" role="alert">
+          <p>Your ship is now controlled from another tab or device.</p>
+          <button type="button" onClick={() => location.reload()}>
+            Take control here
+          </button>
+        </div>
+      );
+    default:
+      return (
+        <>
+          <Markers />
+          <RockHint />
+          <Panels online={status === "online"} />
+        </>
+      );
   }
-  return (
-    <div className="overlay" role="alert">
-      <p>Your ship is now controlled from another tab or device.</p>
-      <button type="button" onClick={() => location.reload()}>
-        Take control here
-      </button>
-    </div>
-  );
 }
 
 function Panels({ online }: { online: boolean }) {
-  const { playerId, ships } = useGame();
-  const mapOpen = useUi((state) => state.mapOpen);
-  const settingsOpen = useUi((state) => state.settingsOpen);
+  const { playerId, ships, assets } = useGame();
+  const open = useUi((state) => state.open);
   const helm = useUi((state) => state.helm);
   const now = useServerNow();
   const own = playerId ? ships[playerId] : undefined;
-  const others = Object.values(ships).filter((ship) => ship.id !== playerId);
   useEffect(listenToKeys, []);
 
+  // Nothing here works before the first connection.
+  if (!own) {
+    return (
+      <p className="connecting" role="status">
+        Connecting…
+      </p>
+    );
+  }
+  const cargo = cargoAt(assets, now);
+  const station = dockedAt(own.flight, now);
   return (
     <>
       <div className="hud">
-        <div className="hud-top">
-          <section className="panel pilots" aria-label="Pilots">
-            <strong data-testid="own-name">{own?.name ?? "…"}</strong>
-            <span className="muted" role="status">
-              {online ? `${others.length + 1} online` : "Connecting…"}
-            </span>
-            <ul>
-              {others.slice(0, 5).map((ship) => (
-                <li key={ship.id}>
-                  <button type="button" onClick={() => select({ kind: "ship", id: ship.id })}>
-                    {ship.name} <span className="muted">{describeFlight(ship.flight, now)}</span>
-                  </button>
-                </li>
-              ))}
-            </ul>
-          </section>
-          <div className="menu">
-            <button type="button" disabled={!own} onClick={() => setMapOpen(true)}>
-              Map
-            </button>
-            <button type="button" onClick={() => setSettingsOpen(true)}>
-              Settings
-            </button>
-          </div>
-        </div>
-        {own && (
+        <Menu
+          name={own.name}
+          credits={assets.credits}
+          pilotsOnline={online ? Object.keys(ships).length : null}
+          docked={!!station}
+        />
+        <div className="hud-main">
+          {open === "cargo" && <CargoWindow cargo={cargo} />}
+          {open === "sell" && <SellWindow cargo={cargo} station={station} online={online} />}
+          {open === "pilots" && <PilotsWindow now={now} />}
+          {open === "settings" && <SettingsDialog />}
+          {open === "account" && <AccountWindow name={own.name} />}
           <div className="hud-bottom">
             {helm && online && <HelmControls />}
-            {!mapOpen && <TargetPanel own={own} now={now} />}
+            {open !== "map" && <TargetPanel own={own} now={now} />}
             <FlightPanel own={own} now={now} online={online} />
           </div>
-        )}
+        </div>
       </div>
-      {own && mapOpen && <MapView own={own} now={now} />}
-      {settingsOpen && <SettingsDialog />}
+      {open === "map" && <MapView own={own} now={now} />}
+    </>
+  );
+}
+
+function PilotsWindow({ now }: { now: number }) {
+  const { playerId, ships } = useGame();
+  const others = Object.values(ships).filter((ship) => ship.id !== playerId);
+  return (
+    <Window title="Pilots">
+      {others.length === 0 && <p className="muted">No other pilots are online.</p>}
+      <ul className="pilots">
+        {others.map((ship) => (
+          <li key={ship.id}>
+            <button type="button" onClick={() => select({ kind: "ship", id: ship.id })}>
+              {ship.name} <span className="muted">{describeShip(ship, now)}</span>
+            </button>
+          </li>
+        ))}
+      </ul>
+    </Window>
+  );
+}
+
+/** How far the current unit is, and how full the hold. */
+function MiningProgress({ job, now }: { job: MiningJob; now: number }) {
+  const assets = useGame((state) => state.assets);
+  const cycles = (now - job.startAt) / MINING_CYCLE_MS;
+  return (
+    <>
+      <span className="muted">
+        Hold {unitsIn(cargoAt(assets, now))} / {HOLD_SIZE} · full in {formatDuration(job.endAt - now)}
+      </span>
+      <progress className="spool" value={cycles % 1} aria-label="Mining cycle" />
     </>
   );
 }
@@ -99,6 +148,7 @@ function FlightPanel({ own, now, online }: { own: Ship; now: number; online: boo
   const travelling = !arrived && leg.mode !== "helm";
   const spooling = travelling && leg.mode.startsWith("spool");
   const engaged = isDriveEngaged(own.flight, now);
+  const mining = isMining(own.mining, now) ? own.mining : null;
   const { departAt } = own.flight.legs[0]!;
   const { arriveAt } = own.flight.legs.at(-1)!;
 
@@ -109,12 +159,13 @@ function FlightPanel({ own, now, online }: { own: Ship; now: number; online: boo
   return (
     <section className="panel" aria-label="Flight">
       <div className="trip">
-        <span data-testid="own-trip">{describeFlight(own.flight, now)}</span>
+        <span data-testid="own-trip">{describeShip(own, now)}</span>
         <span className="muted">
           {phase}
           {travelling && ` · ${formatDuration((spooling ? leg.arriveAt : arriveAt) - now)}`}
         </span>
       </div>
+      {mining && <MiningProgress job={mining} now={now} />}
       {spooling && <progress className="spool" value={progress} aria-label={phase} />}
       {travelling && !spooling && (
         <progress value={(now - departAt) / (arriveAt - departAt)} aria-label="Trip progress" />
@@ -129,6 +180,11 @@ function FlightPanel({ own, now, online }: { own: Ship; now: number; online: boo
           {travelling && (
             <button type="button" disabled={!online} onClick={orders.stop}>
               Cancel
+            </button>
+          )}
+          {mining && (
+            <button type="button" disabled={!online} onClick={orders.stop}>
+              Stop mining
             </button>
           )}
           {helm && (

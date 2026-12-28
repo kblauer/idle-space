@@ -1,4 +1,16 @@
-import { AU, dockedAt, findPlace, findSystem, type Flight, KM, sampleFlight } from "@idle/shared";
+import {
+  AU,
+  dockedAt,
+  findPlace,
+  findRock,
+  findSystem,
+  type Flight,
+  isMining,
+  KM,
+  MINERALS,
+  type MiningJob,
+  sampleFlight,
+} from "@idle/shared";
 
 const number = (value: number, digits: number) =>
   value.toLocaleString("en", { minimumFractionDigits: digits, maximumFractionDigits: digits });
@@ -24,7 +36,18 @@ export function formatDuration(ms: number): string {
   return seconds < 60 ? `${seconds}s` : `${Math.floor(seconds / 60)}m ${seconds % 60}s`;
 }
 
-export function describeFlight(flight: Flight, now: number): string {
+export function formatCredits(credits: number): string {
+  return `${number(credits, 0)} cr`;
+}
+
+export function describeShip({ flight, mining }: { flight: Flight; mining: MiningJob | null }, now: number): string {
+  const rock = findRock(mining?.rockId);
+  if (!rock || now >= mining!.endAt) return describeFlight(flight, now);
+  const { name } = MINERALS[rock.mineral];
+  return isMining(mining, now) ? `Mining ${name}` : `Approaching ${name} asteroid`;
+}
+
+function describeFlight(flight: Flight, now: number): string {
   const { arrived, leg, systemId } = sampleFlight(flight, now);
   const place = findPlace(flight.destinationId);
   if (dockedAt(flight, now)) return `Docked at ${place!.name}`;

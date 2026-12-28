@@ -1,5 +1,5 @@
-import { BAY, GATE_DISTANCE } from "@idle/shared";
-import { type Block, buildBlocks, createRandom } from "./geometry";
+import { BAY, createRandom, GATE_DISTANCE } from "@idle/shared";
+import { type Block, buildBlocks } from "./geometry";
 
 const HULL = "#97a3b3";
 const DARK = "#4a5362";

@@ -1,38 +1,94 @@
-import { randomBytes } from "node:crypto";
 import type { Server } from "@colyseus/core";
 import { Client, type Room } from "@colyseus/sdk";
-import { CLOSE_REPLACED, type Flight, GALAXY_ROOM, MSG } from "@idle/shared";
+import {
+  type Account,
+  type Assets,
+  CLOSE_REPLACED,
+  findPlace,
+  type Flight,
+  GALAXY_ROOM,
+  MINERALS,
+  MINING_CYCLE_MS,
+  MSG,
+  parkedAt,
+  type Place,
+  type Rock,
+  rocksOf,
+  type Welcome,
+} from "@idle/shared";
 import { afterAll, beforeAll, expect, it, vi } from "vitest";
 import { createApp } from "../src/app";
-import { MemoryPlayerStore } from "../src/store";
+import { createAuth } from "../src/auth";
+import { MemoryPlayerStore, type PlayerProgress } from "../src/store";
 
 const PORT = 25_670;
 const url = `http://localhost:${PORT}`;
+const store = new MemoryPlayerStore();
 let server: Server;
+let pilotCount = 0;
 
 beforeAll(async () => {
-  server = createApp({ store: new MemoryPlayerStore() });
+  const auth = createAuth({ baseURL: url, secret: "a-secret-that-is-only-used-in-tests", guests: true });
+  server = createApp({ store, auth });
   await server.listen(PORT);
 });
 afterAll(() => server.gracefullyShutdown(false));
 
-const newToken = () => randomBytes(32).toString("hex");
-
-async function join(token: string): Promise<{ room: Room; playerId: string }> {
-  const room: Room = await new Client(url).joinOrCreate(GALAXY_ROOM, { token });
-  room.reconnection.enabled = false;
-  const { playerId } = await new Promise<{ playerId: string }>((resolve) => {
-    room.onMessage("welcome", resolve);
+/** Signs in a new user and returns the session cookie. */
+async function signIn(): Promise<string> {
+  const response = await fetch(`${url}/api/auth/sign-in/anonymous`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Origin: url },
+    body: "{}",
   });
-  await vi.waitFor(() => expect(room.state.ships?.get(playerId)).toBeDefined());
-  return { room, playerId };
+  expect(response.status).toBe(200);
+  return response.headers.getSetCookie().map((cookie) => cookie.split(";")[0]).join("; ");
+}
+
+const account = async (cookie = ""): Promise<Account> =>
+  (await (await fetch(`${url}/api/account`, { headers: { Cookie: cookie } })).json()) as Account;
+
+const chooseName = (cookie: string, name: unknown) =>
+  fetch(`${url}/api/pilot`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Cookie: cookie },
+    body: JSON.stringify({ name }),
+  });
+
+/** A signed-in user with a pilot, who may already have made some progress. */
+async function newPilot(progress?: Partial<PlayerProgress>): Promise<string> {
+  const cookie = await signIn();
+  const create = vi.spyOn(store, "create");
+  expect((await chooseName(cookie, `Tester ${++pilotCount}`)).status).toBe(200);
+  const { id } = (await create.mock.results[0]!.value)!;
+  create.mockRestore();
+  if (progress) await store.save(id, { flight: null, credits: 0, cargo: {}, mining: null, revision: 1, ...progress });
+  return cookie;
+}
+
+const connect = (cookie: string): Promise<Room> =>
+  new Client(url, { headers: { Cookie: cookie } }).joinOrCreate(GALAXY_ROOM);
+
+async function join(cookie: string) {
+  const room = await connect(cookie);
+  room.reconnection.enabled = false;
+  const pilot = { room, playerId: "", assets: null as unknown as Assets };
+  room.onMessage(MSG.assets, (assets: Assets) => (pilot.assets = assets));
+  await new Promise<void>((resolve) => {
+    room.onMessage(MSG.welcome, (welcome: Welcome) => {
+      Object.assign(pilot, welcome);
+      resolve();
+    });
+  });
+  await vi.waitFor(() => expect(room.state.ships?.get(pilot.playerId)).toBeDefined());
+  return pilot;
 }
 
 const flightOf = (room: Room, playerId: string): Flight => JSON.parse(room.state.ships.get(playerId).flight);
 
 it("shows pilots each other's trips", async () => {
-  const a = await join(newToken());
-  const b = await join(newToken());
+  const a = await join(await newPilot());
+  const b = await join(await newPilot());
   a.room.send(MSG.setCourse, "cinder");
   await vi.waitFor(() => {
     const seen = flightOf(b.room, a.playerId);
@@ -45,26 +101,26 @@ it("shows pilots each other's trips", async () => {
 });
 
 it("resumes the same trip after reconnecting", async () => {
-  const token = newToken();
-  const first = await join(token);
+  const cookie = await newPilot();
+  const first = await join(cookie);
   first.room.send(MSG.setCourse, "verdance");
   await vi.waitFor(() => expect(flightOf(first.room, first.playerId).destinationId).toBe("verdance"));
   const flight = flightOf(first.room, first.playerId);
   await first.room.leave();
 
-  const second = await join(token);
+  const second = await join(cookie);
   expect(second.playerId).toBe(first.playerId);
   expect(flightOf(second.room, second.playerId)).toEqual(flight);
   await second.room.leave();
 });
 
 it("hands the ship to the newest connection of a pilot", async () => {
-  const token = newToken();
-  const first = await join(token);
+  const cookie = await newPilot();
+  const first = await join(cookie);
   const closed = new Promise<number>((resolve) => {
     first.room.onLeave((code) => resolve(code));
   });
-  const second = await join(token);
+  const second = await join(cookie);
   expect(await closed).toBe(CLOSE_REPLACED);
   second.room.send(MSG.setCourse, "drift");
   await vi.waitFor(() => expect(flightOf(second.room, second.playerId).destinationId).toBe("drift"));
@@ -72,8 +128,8 @@ it("hands the ship to the newest connection of a pilot", async () => {
 });
 
 it("lets go of the helm when the pilot leaves", async () => {
-  const token = newToken();
-  const first = await join(token);
+  const cookie = await newPilot();
+  const first = await join(cookie);
   // Cancelling the undocking is the quickest way out of the berth.
   first.room.send(MSG.undock);
   await vi.waitFor(() => expect(flightOf(first.room, first.playerId).destinationId).toBeNull());
@@ -81,13 +137,13 @@ it("lets go of the helm when the pilot leaves", async () => {
   await vi.waitFor(() => expect(flightOf(first.room, first.playerId).legs[0]).toMatchObject({ throttle: 1 }));
   await first.room.leave();
 
-  const second = await join(token);
+  const second = await join(cookie);
   expect(flightOf(second.room, second.playerId).legs[0]).toMatchObject({ mode: "helm", throttle: 0 });
   await second.room.leave();
 });
 
 it("ignores invalid orders", async () => {
-  const { room, playerId } = await join(newToken());
+  const { room, playerId } = await join(await newPilot());
   room.send(MSG.helm, { heading: { x: 0, y: 1, z: 0 }, throttle: 1 }); // Still docked.
   room.send(MSG.helm, "full speed");
   room.send(MSG.approach, playerId);
@@ -99,20 +155,121 @@ it("ignores invalid orders", async () => {
   await room.leave();
 });
 
-it("rejects malformed tokens and private rooms", async () => {
-  const client = new Client(url);
-  await expect(client.joinOrCreate(GALAXY_ROOM, { token: "nope" })).rejects.toThrow();
-  await expect(client.joinOrCreate(GALAXY_ROOM)).rejects.toThrow();
-  await expect(client.create(GALAXY_ROOM, { token: newToken() })).rejects.toThrow();
+it("needs a signed-in user with a username, and offers no private rooms", async () => {
+  expect(await account()).toEqual({ signedIn: false, name: null, google: false, guest: true });
+  await expect(connect("")).rejects.toThrow(/Sign in/);
+  await expect(connect("better-auth.session_token=forged.value")).rejects.toThrow(/Sign in/);
+  expect((await chooseName("", "Nobody")).status).toBe(401);
+
+  const cookie = await signIn();
+  expect(await account(cookie)).toMatchObject({ signedIn: true, name: null });
+  await expect(connect(cookie)).rejects.toThrow(/Sign in/);
+  await expect(new Client(url, { headers: { Cookie: cookie } }).create(GALAXY_ROOM)).rejects.toThrow();
+});
+
+it("gives every username to one pilot only, regardless of case", async () => {
+  const [a, b] = [await signIn(), await signIn()];
+  expect((await chooseName(a, "<script>")).status).toBe(400);
+  const attempts = await Promise.all([chooseName(a, "Nova Prime"), chooseName(b, "nova prime")]);
+  expect(attempts.map(({ status }) => status).sort()).toEqual([200, 409]);
+
+  const [first, second] = attempts[0]!.status === 200 ? [a, b] : [b, a];
+  await chooseName(second, "Orbit");
+  // The first username is chosen once. Later changes go through the room.
+  await chooseName(first, "Something else");
+  expect((await account(first)).name).toMatch(/nova prime/i);
+
+  const { room, playerId } = await join(second);
+  expect(await room.request(MSG.rename, "NOVA PRIME")).toBe("taken");
+  expect(await room.request(MSG.rename, "x")).toBe("invalid");
+  expect(await room.request(MSG.rename, "ORBIT")).toBe("ok");
+  await vi.waitFor(() => expect(room.state.ships.get(playerId).name).toBe("ORBIT"));
+  expect((await account(second)).name).toBe("ORBIT");
+  await room.leave();
+});
+
+const drift = findPlace("drift") as Extract<Place, { kind: "asteroids" }>;
+const rock = rocksOf(drift)[0]!;
+/** Next to a rock, for as long as it takes. */
+const besideRock = ({ systemId, position, size }: Rock): Flight => ({
+  destinationId: null,
+  legs: [
+    { mode: "impulse", systemId, path: [{ ...position, y: position.y + size * 2 }], departAt: 1, arriveAt: 1 },
+  ],
+});
+
+it("flies to a rock that is out of range, and mines after the arrival", async () => {
+  const cookie = await newPilot({ flight: parkedAt(drift, "anyone", 1) });
+  const pilot = await join(cookie);
+  pilot.room.send(MSG.mine, rock.id);
+  await vi.waitFor(() => expect(pilot.assets.mining?.rockId).toBe(rock.id));
+  await vi.waitFor(() => {
+    const { arriveAt } = flightOf(pilot.room, pilot.playerId).legs.at(-1)!;
+    expect(arriveAt).toBeGreaterThan(Date.now());
+    expect(pilot.assets.mining!.startAt).toBe(arriveAt);
+    expect(JSON.parse(pilot.room.state.ships.get(pilot.playerId).mining)).toEqual(pilot.assets.mining);
+  });
+  pilot.room.send(MSG.stop);
+  await vi.waitFor(() => expect(pilot.assets).toEqual({ credits: 0, cargo: {}, mining: null }));
+  await pilot.room.leave();
+});
+
+it("goes on mining while the pilot is offline, and keeps the ore when they fly away", async () => {
+  // As if the pilot had left 20 cycles ago.
+  const startAt = Date.now() - 20 * MINING_CYCLE_MS - 1_000;
+  const mining = { rockId: rock.id, startAt, endAt: startAt + 100 * MINING_CYCLE_MS };
+  const cookie = await newPilot({ flight: besideRock(rock), mining });
+  const pilot = await join(cookie);
+  expect(pilot.assets.mining).toEqual(mining);
+  pilot.room.send(MSG.setCourse, "haven");
+  await vi.waitFor(() => expect(pilot.assets).toEqual({ credits: 0, cargo: { [rock.mineral]: 20 }, mining: null }));
+  await pilot.room.leave();
+
+  const again = await join(cookie);
+  expect(again.assets.cargo).toEqual({ [rock.mineral]: 20 });
+  await again.room.leave();
+});
+
+it("does not mine with a full hold", async () => {
+  const pilot = await join(await newPilot({ flight: besideRock(rock), cargo: { ferrite: 100 } }));
+  pilot.room.send(MSG.mine, rock.id);
+  pilot.room.send(MSG.mine, "drift:9999");
+  pilot.room.send(MSG.mine, { evil: true });
+  await pilot.room.request(MSG.time);
+  expect(pilot.assets.mining).toBeNull();
+  await pilot.room.leave();
+});
+
+it("sells ore at stations only, and never more than there is", async () => {
+  const cargo = { ferrite: 10, iridium: 1 };
+  const away = await join(await newPilot({ flight: besideRock(rock), cargo }));
+  away.room.send(MSG.sell, { ferrite: 1 });
+  await away.room.request(MSG.time);
+  expect(away.assets.credits).toBe(0);
+  await away.room.leave();
+
+  const cookie = await newPilot({ cargo });
+  const docked = await join(cookie);
+  docked.room.send(MSG.sell, { ferrite: 11 });
+  docked.room.send(MSG.sell, { ferrite: -5 });
+  docked.room.send(MSG.sell, { ferrite: 4 });
+  docked.room.send(MSG.sell, { ferrite: 7 });
+  await docked.room.request(MSG.time);
+  const expected = { credits: 4 * MINERALS.ferrite.price, cargo: { ferrite: 6, iridium: 1 }, mining: null };
+  await vi.waitFor(() => expect(docked.assets).toEqual(expected));
+  await docked.room.leave();
+
+  const again = await join(cookie);
+  expect(again.assets).toEqual(expected);
+  await again.room.leave();
 });
 
 it("hides storage errors from clients", async () => {
-  const load = vi.spyOn(MemoryPlayerStore.prototype, "loadOrCreate").mockRejectedValue(new Error("secret query"));
+  const cookie = await newPilot();
+  const load = vi.spyOn(store, "load").mockRejectedValue(new Error("secret query"));
   const log = vi.spyOn(console, "error").mockImplementation(() => {});
   try {
-    await expect(new Client(url).joinOrCreate(GALAXY_ROOM, { token: newToken() })).rejects.toThrow(
-      /^Could not load pilot$/,
-    );
+    await expect(connect(cookie)).rejects.toThrow(/^Could not load pilot$/);
   } finally {
     load.mockRestore();
     log.mockRestore();

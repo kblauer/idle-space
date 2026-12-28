@@ -11,8 +11,9 @@ pnpm install
 pnpm dev        # client on http://localhost:5173, game server on :2567
 ```
 
-Players are kept in memory unless `DATABASE_URL` is set. To test on a phone, open the "Network" address
-that Vite prints. Each browser profile is its own pilot, so use a private window for a second one.
+Accounts and pilots are kept in memory unless `DATABASE_URL` is set. To test on a phone, open the "Network" address
+that Vite prints. "Continue as test pilot" signs in without Google. Each browser profile has its own session, so use a
+private window for a second pilot. Settings are read from `.env`, see `.env.example`.
 
 | Command | Purpose |
 |---|---|
@@ -26,7 +27,7 @@ PostgreSQL store tests are skipped unless `TEST_DATABASE_URL` points to a migrat
 ## Layout
 
 - `packages/shared`: game rules used by both sides, such as flights, the universe and message names
-- `packages/server`: Colyseus rooms and PostgreSQL persistence
+- `packages/server`: Colyseus rooms, accounts ([Better Auth](https://better-auth.com)) and PostgreSQL persistence
 - `packages/client`: React Three Fiber scene and HTML interface
 
 ## Design rules
@@ -34,9 +35,12 @@ PostgreSQL store tests are skipped unless `TEST_DATABASE_URL` points to a migrat
 - **The server decides.** Clients send intentions ("set course to Cinder"), never results.
 - **Progress is a function of time.** A flight is stored once as a list of legs with departure and arrival. Any
   position is calculated from it, so trips continue while a pilot is offline and need no server ticks. Manual
-  flying works the same way: each helm order starts a new leg. Factories should follow this too.
+  flying works the same way: each helm order starts a new leg. Mining is stored as a rock with a start and an end.
+  Factories should follow this too.
 - **Real scale.** Positions and sizes are in metres, and a system has its star at the origin. Ships are about 36 m
   long, stations 3 km across, and planets thousands of kilometres.
+- **Generated worlds are seeded.** Asteroid belts and their rocks are random, but come out the same on the server and on
+  every client. Changing how they are generated moves the rocks that pilots are mining.
 - **One server process.** Live rooms are held in memory. More than one replica needs shared Colyseus presence first.
 - **Migrations must suit the previous version too.** The new server applies them on startup, while the old one may
   still be serving players.
@@ -53,6 +57,13 @@ Drag to look around, and scroll or pinch to zoom. Click anything in view, or ope
 At the helm, `W`/`S` set the throttle, `A`/`D` and the arrow keys steer, and `X` cuts the throttle. Keys can be
 changed under **Settings** and are saved in the browser.
 
+## Mining and trade
+
+Every system has one to four asteroid belts. Point at an asteroid to see its mineral, click it, and choose **Mine**. The
+autopilot flies there first if it is more than 1 km away. Each cycle of 6 s adds one unit to the hold, which has room
+for 100. Mining goes on while the pilot is offline, until the hold is full or the ship is ordered elsewhere. Every station
+buys all minerals under **Sell**, at the prices in `packages/shared/src/minerals.ts`.
+
 ## Deploy to Railway
 
 `railway.json` configures the build, health check and shutdown. One-time setup:
@@ -61,5 +72,12 @@ changed under **Settings** and are saved in the browser.
 2. In Railway, create a project, add **PostgreSQL**, then add a service from the GitHub repository.
 3. On that service, set the variable `DATABASE_URL` to `${{Postgres.DATABASE_URL}}`.
 4. In its settings, select the `main` branch, turn on **Wait for CI**, and generate a public domain.
+5. In the [Google Cloud console](https://console.cloud.google.com/auth/clients), create an OAuth client of the type
+   "Web application" with the redirect URI `https://<public domain>/api/auth/callback/google`. Publish the app under
+   **Audience**, or only listed test users can sign in.
+6. On the service, set `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` from there, and `AUTH_SECRET` to a random text, such
+   as the output of `openssl rand -base64 32`. With a custom domain, also set `BASE_URL` to `https://<custom domain>`.
+
+The server refuses to start without these settings, and Railway then keeps the previous version running.
 
 Each push to `main` is then deployed once the CI workflow passes.
