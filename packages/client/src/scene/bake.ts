@@ -11,10 +11,11 @@ import {
   type WebGLRenderer,
   WebGLRenderTarget,
 } from "three";
+import { SOFTWARE_RENDERING } from "./device";
 import { FULLSCREEN_VERTEX } from "./planetShaders";
 
-/** Phones get smaller textures. */
-const WIDTH = matchMedia("(pointer: coarse)").matches ? 1024 : 2048;
+/** Phones get smaller textures, and without a GPU large ones would freeze the page while they are drawn. */
+const WIDTH = SOFTWARE_RENDERING ? 256 : matchMedia("(pointer: coarse)").matches ? 1024 : 2048;
 
 /** One triangle that covers the whole view. */
 export const FULLSCREEN = new BufferGeometry().setAttribute(

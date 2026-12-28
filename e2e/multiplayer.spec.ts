@@ -1,7 +1,17 @@
 import { type Browser, expect, type Page, test } from "@playwright/test";
 
+/**
+ * CI machines draw the scene on the CPU. At full speed that leaves no time for the interface or for other tests,
+ * so the game draws only a few frames per second here.
+ */
+function drawSlowly() {
+  window.requestAnimationFrame = (callback) => window.setTimeout(() => callback(performance.now()), 200);
+  window.cancelAnimationFrame = (id) => window.clearTimeout(id);
+}
+
 async function launchPilot(browser: Browser) {
   const context = await browser.newContext();
+  await context.addInitScript(drawSlowly);
   const page = await context.newPage();
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
