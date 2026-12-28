@@ -11,6 +11,7 @@ import {
   isMining,
   MINERAL_IDS,
   MINING_CYCLE_MS,
+  NO_ASSETS,
   parkedAt,
   parseCargo,
   parseName,
@@ -33,7 +34,7 @@ const isField = (place: { kind: string }): place is AsteroidField => place.kind 
 const fields = SYSTEMS.flatMap((system) => system.places.filter(isField));
 const drift = findPlace("drift") as AsteroidField;
 const rock = rocksOf(drift)[0]!;
-const broke: Assets = { credits: 0, cargo: {}, mining: null };
+const broke: Assets = NO_ASSETS;
 
 describe("asteroid belts", () => {
   it("gives every system one to four belts, with names of their own", () => {
@@ -109,7 +110,7 @@ describe("the hold", () => {
   it("keeps what was mined, and cannot be overfilled by another rock", () => {
     const later = begin + 30 * MINING_CYCLE_MS;
     const stopped = stopMining(job, later);
-    expect(stopped).toEqual({ credits: 0, cargo: { [rock.mineral]: 30 }, mining: null });
+    expect(stopped).toEqual({ ...broke, cargo: { [rock.mineral]: 30 } });
     const other = rocksOf(drift).find(({ mineral }) => mineral !== rock.mineral)!;
     const full = stopMining(startMining(job, other, later, later)!, later + 1e12);
     expect(full.cargo).toEqual({ [rock.mineral]: 30, [other.mineral]: 70 });
@@ -122,13 +123,13 @@ describe("the hold", () => {
 });
 
 describe("selling", () => {
-  const loaded: Assets = { credits: 5, cargo: { ferrite: 10, iridium: 2 }, mining: null };
+  const loaded: Assets = { ...NO_ASSETS, credits: 5, cargo: { ferrite: 10, iridium: 2 } };
 
   it("pays for what is sold and keeps the rest", () => {
     expect(sellCargo(loaded, { ferrite: 4, iridium: 2 }, START)).toEqual({
+      ...loaded,
       credits: 5 + 4 * 7 + 2 * 60,
       cargo: { ferrite: 6 },
-      mining: null,
     });
     expect(sellCargo(loaded, { ferrite: 11 }, START)).toBeNull();
     expect(sellCargo(loaded, { cobalt: 1 }, START)).toBeNull();

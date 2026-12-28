@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { NO_ASSETS } from "@idle/shared";
 import type { PlayerProgress } from "../src/store";
 import { afterAll, describe, expect, it } from "vitest";
 import { createAuth } from "../src/auth";
@@ -35,7 +36,7 @@ describe.skipIf(!url)("PostgresPlayerStore", () => {
     const [a, b] = await Promise.all([store.create(userId, newName()), store.create(userId, newName())]);
     expect(a).not.toBeNull();
     expect(a).toEqual(b);
-    expect(a).toMatchObject({ flight: null, credits: 0, cargo: {}, mining: null, revision: 0 });
+    expect(a).toMatchObject({ ...NO_ASSETS, flight: null, revision: 0 });
   });
 
   it("keeps usernames unique regardless of case", async () => {
@@ -51,12 +52,14 @@ describe.skipIf(!url)("PostgresPlayerStore", () => {
   it("keeps the newest progress when writes arrive out of order", async () => {
     const userId = await newUser();
     const { id } = (await store.create(userId, newName()))!;
-    const older: PlayerProgress = { flight: null, credits: 1, cargo: { ferrite: 3 }, mining: null, revision: 1 };
+    const older: PlayerProgress = { ...NO_ASSETS, flight: null, credits: 1, revision: 1 };
     const newer: PlayerProgress = {
       flight: null,
       credits: 3_000_000_000,
       cargo: {},
       mining: { rockId: "drift:0", startAt: 1, endAt: 2 },
+      fitting: [{ module: "cargoPod", x: 3, y: 5, turns: 0 }],
+      stations: { haven: { storage: { steel: 1.5 }, factories: [{ layout: [] }], since: 5 } },
       revision: 2,
     };
     await store.save(id, newer);

@@ -7,7 +7,13 @@ export interface Selection {
 }
 
 /** What the menu opens. One at a time. */
-export type MenuItem = "map" | "cargo" | "sell" | "pilots" | "settings" | "account";
+export type MenuItem = "map" | "cargo" | "sell" | "station" | "ship" | "pilots" | "settings" | "account";
+
+/** One of the pilot's factories. */
+export interface FactoryRef {
+  stationId: string;
+  index: number;
+}
 
 /** The asteroid under the mouse, in pixels from the top left corner of the page. */
 export interface Hover {
@@ -20,6 +26,8 @@ interface UiState {
   selection: Selection | null;
   hover: Hover | null;
   open: MenuItem | null;
+  /** The factory being designed. Covers everything else. */
+  factory: FactoryRef | null;
   /** Whether the pilot steers by hand. */
   helm: boolean;
   /** 0 to 1, while at the helm. */
@@ -30,6 +38,7 @@ export const useUi = create<UiState>()(() => ({
   selection: null,
   hover: null,
   open: null,
+  factory: null,
   helm: false,
   throttle: 0,
 }));

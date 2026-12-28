@@ -25,8 +25,11 @@ export interface Planet extends PlaceBase {
   kind: "planet";
   type: PlanetType;
 }
+/** Decides how many factories fit in. */
+export type StationSize = "small" | "medium" | "large";
 export interface Station extends PlaceBase {
   kind: "station";
+  size: StationSize;
   /** Rotation around the y axis. The entrance faces (sin, 0, cos) of it. */
   facing: number;
   /** The planet it orbits. */
@@ -60,6 +63,7 @@ export const BAY = { halfWidth: 130, halfHeight: 70, back: -200, front: 500 } as
 interface StationSpec {
   id: string;
   name: string;
+  size: StationSize;
   /** Distance from the planet's centre in planet radii. */
   orbit: number;
   /** Degrees between the station and the sun, seen from the planet. */
@@ -190,6 +194,7 @@ function buildSystem(spec: SystemSpec): StarSystem {
         id: station.id,
         systemId,
         name: station.name,
+        size: station.size,
         color: "#9fb4c7",
         radius: STATION_RADIUS,
         position: center,
@@ -234,7 +239,7 @@ export const SYSTEMS: readonly StarSystem[] = [
         orbit: 0.95,
         angle: 35,
         phase: 60,
-        stations: [{ id: "haven", name: "Haven Station", orbit: 2, phase: 75 }],
+        stations: [{ id: "haven", name: "Haven Station", size: "medium", orbit: 2, phase: 75 }],
       },
       { id: "frostfall", name: "Frostfall", type: "ice", color: "#8fd0e8", radiusKm: 5_100, orbit: 3.9, angle: 310, phase: 160 },
       {
@@ -246,7 +251,7 @@ export const SYSTEMS: readonly StarSystem[] = [
         orbit: 6.2,
         angle: 120,
         phase: 70,
-        stations: [{ id: "tether", name: "Tether Station", orbit: 1.9, phase: 110 }],
+        stations: [{ id: "tether", name: "Tether Station", size: "large", orbit: 1.9, phase: 110 }],
       },
     ],
     fields: [{ id: "drift", name: "The Drift", orbit: 2.3, angle: 255 }],
@@ -266,7 +271,7 @@ export const SYSTEMS: readonly StarSystem[] = [
         orbit: 0.32,
         angle: 80,
         phase: 75,
-        stations: [{ id: "perch", name: "Perch Station", orbit: 2.1, phase: 60 }],
+        stations: [{ id: "perch", name: "Perch Station", size: "small", orbit: 2.1, phase: 60 }],
       },
       { id: "slate", name: "Slate", type: "barren", color: "#8c8f96", radiusKm: 2_300, orbit: 0.7, angle: 230, phase: 50 },
     ],
@@ -287,7 +292,7 @@ export const SYSTEMS: readonly StarSystem[] = [
         orbit: 5.4,
         angle: 145,
         phase: 80,
-        stations: [{ id: "lantern", name: "Lantern Station", orbit: 1.8, phase: 100 }],
+        stations: [{ id: "lantern", name: "Lantern Station", size: "medium", orbit: 1.8, phase: 100 }],
       },
       { id: "borealis", name: "Borealis", type: "gas", color: "#7fa6d8", radiusKm: 48_000, orbit: 11, angle: 285, phase: 155 },
     ],
@@ -309,7 +314,7 @@ export const SYSTEMS: readonly StarSystem[] = [
         orbit: 1.9,
         angle: 20,
         phase: 65,
-        stations: [{ id: "chantry", name: "Chantry Station", orbit: 2.2, phase: 45 }],
+        stations: [{ id: "chantry", name: "Chantry Station", size: "small", orbit: 2.2, phase: 45 }],
       },
     ],
   }),

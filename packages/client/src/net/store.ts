@@ -1,4 +1,4 @@
-import type { Account, Assets, Flight, MiningJob } from "@idle/shared";
+import { type Account, type Assets, type Flight, type MiningJob, NO_ASSETS } from "@idle/shared";
 import { create } from "zustand";
 
 export interface Ship {
@@ -26,7 +26,7 @@ export const useGame = create<GameState>()(() => ({
   status: "connecting",
   account: null,
   playerId: null,
-  assets: { credits: 0, cargo: {}, mining: null },
+  assets: NO_ASSETS,
   ships: {},
 }));
 

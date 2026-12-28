@@ -9,6 +9,9 @@ import type { Auth } from "./auth";
 import { GalaxyRoom } from "./GalaxyRoom";
 import type { PlayerStore } from "./store";
 
+/** A factory with a part on every square needs most of this. */
+const MAX_MESSAGE_BYTES = 24 * 1024;
+
 export interface AppOptions {
   store: PlayerStore;
   auth: Auth;
@@ -22,7 +25,7 @@ export function createApp({ store, auth, clientDir }: AppOptions): Server {
 
   const server = new Server({
     greet: false,
-    transport: new WebSocketTransport({ maxPayload: 4 * 1024 }),
+    transport: new WebSocketTransport({ maxPayload: MAX_MESSAGE_BYTES }),
     express: (app) => {
       app.get("/health", async (_req, res) => {
         try {

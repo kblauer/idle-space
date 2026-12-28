@@ -36,7 +36,7 @@ PostgreSQL store tests are skipped unless `TEST_DATABASE_URL` points to a migrat
 - **Progress is a function of time.** A flight is stored once as a list of legs with departure and arrival. Any
   position is calculated from it, so trips continue while a pilot is offline and need no server ticks. Manual
   flying works the same way: each helm order starts a new leg. Mining is stored as a rock with a start and an end.
-  Factories should follow this too.
+  A factory is a network of steady rates, which only change when the storage runs out of something.
 - **Real scale.** Positions and sizes are in metres, and a system has its star at the origin. Ships are about 36 m
   long, stations 3 km across, and planets thousands of kilometres.
 - **Generated worlds are seeded.** Asteroid belts and their rocks are random, but come out the same on the server and on
@@ -62,7 +62,34 @@ changed under **Settings** and are saved in the browser.
 Every system has one to four asteroid belts. Point at an asteroid to see its mineral, click it, and choose **Mine**. The
 autopilot flies there first if it is more than 1 km away. Each cycle of 6 s adds one unit to the hold, which has room
 for 100. Mining goes on while the pilot is offline, until the hold is full or the ship is ordered elsewhere. Every station
-buys all minerals under **Sell**, at the prices in `packages/shared/src/minerals.ts`.
+buys everything under **Sell**. Minerals have fixed prices, and each production step adds 20% to the value of what goes in.
+
+## Factories
+
+While docked, open **Station** to move cargo into the station's storage and to buy factories. The storage has no limit, and
+each pilot has a separate one at every station. Small stations have room for 2 factories per pilot, medium ones for 3 and
+large ones for 5.
+
+**Design** opens the factory floor. Import ports put an item from the storage onto a belt, machines turn items into others,
+and export ports put what arrives back into the storage. Changes are a draft, with a preview of its rates, until they are
+built. Machines cost credits, which are paid back when they are removed.
+
+| Machine | Squares | Makes |
+|---|---|---|
+| Smelter | 2 × 2 | Metals and silicon from minerals |
+| Press | 2 × 2 | Rods, wafers, coils and filaments |
+| Assembler | 3 × 3 | Frames, motors and circuits, and drive cores, processors and reactor cores from those |
+| Shipyard | 4 × 4 | Ship modules |
+
+Recipes are in `packages/shared/src/items.ts` and `modules.ts`, and `flow.ts` works out the rates. Belts carry 60 units per
+minute. Items on the same belt do not block each other: one that is not needed waits, and the others move on. Belts fill at
+once, so a new factory has its full speed from the start.
+
+## Ship modules
+
+**Ship** shows the ship from above with its grid. Modules come from the storage of the station where the ship is docked.
+Engines only fit the engine bays, weapons and mining lasers must cover a hardpoint, and all others go into the hull. Shields
+and weapons only have numbers so far, because there is no combat yet.
 
 ## Deploy to Railway
 

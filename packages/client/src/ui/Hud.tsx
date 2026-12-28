@@ -1,13 +1,13 @@
 import {
   cargoAt,
   dockedAt,
-  HOLD_SIZE,
   isDriveEngaged,
   isMining,
   length,
-  MINING_CYCLE_MS,
+  miningCycles,
   type MiningJob,
   sampleFlight,
+  statsOf,
   unitsIn,
 } from "@idle/shared";
 import { useEffect, useState } from "react";
@@ -16,6 +16,7 @@ import { serverNow, type Ship, useGame } from "../net/store";
 import { AccountWindow, ChooseName, SignIn } from "./Account";
 import { CargoWindow, SellWindow } from "./CargoWindows";
 import { describeShip, formatDuration, formatSpeed } from "./format";
+import { FactoryView } from "./FactoryView";
 import { canSteer, leaveHelm, listenToKeys, takeHelm } from "./helm";
 import { HelmControls } from "./HelmControls";
 import { MapView } from "./MapView";
@@ -23,7 +24,9 @@ import { Markers } from "./Markers";
 import { Menu } from "./Menu";
 import { RockHint } from "./RockHint";
 import { SettingsDialog } from "./SettingsDialog";
+import { ShipView } from "./ShipView";
 import { select, useUi } from "./state";
+import { StationWindow } from "./StationWindow";
 import { TargetPanel } from "./TargetPanel";
 import { Window } from "./Window";
 
@@ -68,6 +71,7 @@ function Panels({ online }: { online: boolean }) {
   const { playerId, ships, assets } = useGame();
   const open = useUi((state) => state.open);
   const helm = useUi((state) => state.helm);
+  const factory = useUi((state) => state.factory);
   const now = useServerNow();
   const own = playerId ? ships[playerId] : undefined;
   useEffect(listenToKeys, []);
@@ -92,8 +96,9 @@ function Panels({ online }: { online: boolean }) {
           docked={!!station}
         />
         <div className="hud-main">
-          {open === "cargo" && <CargoWindow cargo={cargo} />}
+          {open === "cargo" && <CargoWindow cargo={cargo} hold={statsOf(assets.fitting).hold} />}
           {open === "sell" && <SellWindow cargo={cargo} station={station} online={online} />}
+          {open === "station" && <StationWindow cargo={cargo} docked={station} now={now} online={online} />}
           {open === "pilots" && <PilotsWindow now={now} />}
           {open === "settings" && <SettingsDialog />}
           {open === "account" && <AccountWindow name={own.name} />}
@@ -105,6 +110,16 @@ function Panels({ online }: { online: boolean }) {
         </div>
       </div>
       {open === "map" && <MapView own={own} now={now} />}
+      {open === "ship" && <ShipView docked={station} now={now} online={online} />}
+      {factory && (
+        <FactoryView
+          key={`${factory.stationId}:${factory.index}`}
+          {...factory}
+          docked={station}
+          now={now}
+          online={online}
+        />
+      )}
     </>
   );
 }
@@ -131,13 +146,12 @@ function PilotsWindow({ now }: { now: number }) {
 /** How far the current unit is, and how full the hold. */
 function MiningProgress({ job, now }: { job: MiningJob; now: number }) {
   const assets = useGame((state) => state.assets);
-  const cycles = (now - job.startAt) / MINING_CYCLE_MS;
   return (
     <>
       <span className="muted">
-        Hold {unitsIn(cargoAt(assets, now))} / {HOLD_SIZE} · full in {formatDuration(job.endAt - now)}
+        Hold {unitsIn(cargoAt(assets, now))} / {statsOf(assets.fitting).hold} · full in {formatDuration(job.endAt - now)}
       </span>
-      <progress className="spool" value={cycles % 1} aria-label="Mining cycle" />
+      <progress className="spool" value={miningCycles(job, now) % 1} aria-label="Mining cycle" />
     </>
   );
 }

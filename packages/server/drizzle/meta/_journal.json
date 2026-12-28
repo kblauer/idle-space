@@ -22,6 +22,13 @@
       "when": 1798448381038,
       "tag": "0002_accounts_and_cargo",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1798464515840,
+      "tag": "0003_factories_and_modules",
+      "breakpoints": true
     }
   ]
 }

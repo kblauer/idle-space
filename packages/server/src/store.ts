@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import type { Assets, Flight } from "@idle/shared";
+import { type Assets, type Flight, NO_ASSETS } from "@idle/shared";
 
 /** Everything that changes during play. Saved as a whole, so that ore and credits always match. */
 export interface PlayerProgress extends Assets {
@@ -42,7 +42,7 @@ export class MemoryPlayerStore implements PlayerStore {
     const existing = await this.load(userId);
     if (existing || this.isTaken(name)) return existing;
     const id = randomUUID();
-    this.byUser.set(userId, { id, name, flight: null, credits: 0, cargo: {}, mining: null, revision: 0 });
+    this.byUser.set(userId, { ...NO_ASSETS, id, name, flight: null, revision: 0 });
     return this.load(userId);
   }
 
