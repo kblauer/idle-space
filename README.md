@@ -36,11 +36,12 @@ PostgreSQL store tests are skipped unless `TEST_DATABASE_URL` points to a migrat
   is calculated from it, so trips continue while a pilot is offline and need no server ticks. Factories should
   work the same way.
 - **One server process.** Live rooms are held in memory. More than one replica needs shared Colyseus presence first.
-- **Migrations must suit the previous version too.** They run while it is still serving players.
+- **Migrations must suit the previous version too.** The new server applies them on startup, while the old one may
+  still be serving players.
 
 ## Deploy to Railway
 
-`railway.json` configures the build, migrations, health check and shutdown. One-time setup:
+`railway.json` configures the build, health check and shutdown. One-time setup:
 
 1. Push this repository to GitHub.
 2. In Railway, create a project, add **PostgreSQL**, then add a service from the GitHub repository.

@@ -38,7 +38,8 @@ export class PostgresPlayerStore implements PlayerStore {
   }
 
   async check(): Promise<void> {
-    await this.db.execute(sql`select 1`);
+    // Reads the real table, so a missing migration counts as unhealthy.
+    await this.db.select(columns).from(players).limit(1);
   }
 
   async close(): Promise<void> {

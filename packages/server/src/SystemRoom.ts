@@ -48,7 +48,13 @@ export class SystemRoom extends Room<{ state: SystemState }> {
   override async onAuth(_client: Client, options: Partial<JoinOptions> | undefined): Promise<PlayerRecord> {
     if (!isToken(options?.token)) throw new ServerError(400, "Invalid pilot token");
     const tokenHash = createHash("sha256").update(options.token).digest("hex");
-    return this.store.loadOrCreate(tokenHash, freshPlayer());
+    try {
+      return await this.store.loadOrCreate(tokenHash, freshPlayer());
+    } catch (error) {
+      // Database errors contain queries and values, so clients only get a generic message.
+      console.error("Could not load pilot", error);
+      throw new ServerError(503, "Could not load pilot");
+    }
   }
 
   override onJoin(client: Client, _options: unknown, player: PlayerRecord) {

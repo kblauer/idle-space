@@ -14,24 +14,16 @@ services:
       interval: 2s
       retries: 20
 
-  migrate:
+  app:
     build: .
     image: idle-space
-    command: ["node", "dist/migrate.js"]
-    environment: &app-env
+    environment:
       DATABASE_URL: postgres://idle:idle@db:5432/idle
-    depends_on:
-      db:
-        condition: service_healthy
-
-  app:
-    image: idle-space
-    environment: *app-env
     ports:
       - "127.0.0.1:8080:2567"
     depends_on:
-      migrate:
-        condition: service_completed_successfully
+      db:
+        condition: service_healthy
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:2567/health').then(r => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
       interval: 3s

@@ -85,6 +85,19 @@ it("rejects malformed tokens and private rooms", async () => {
   await expect(client.create(SYSTEM_ROOM, { token: newToken() })).rejects.toThrow();
 });
 
+it("hides storage errors from clients", async () => {
+  const load = vi.spyOn(MemoryPlayerStore.prototype, "loadOrCreate").mockRejectedValue(new Error("secret query"));
+  const log = vi.spyOn(console, "error").mockImplementation(() => {});
+  try {
+    await expect(new Client(url).joinOrCreate(SYSTEM_ROOM, { token: newToken() })).rejects.toThrow(
+      /^Could not load pilot$/,
+    );
+  } finally {
+    load.mockRestore();
+    log.mockRestore();
+  }
+});
+
 it("reports health", async () => {
   const response = await fetch(`${url}/health`);
   expect(response.status).toBe(200);
