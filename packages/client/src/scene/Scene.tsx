@@ -1,9 +1,10 @@
 import { findSystem, isEclipsed, normalize, scale, type StarSystem } from "@idle/shared";
 import { Canvas, useFrame } from "@react-three/fiber";
-import { useRef } from "react";
+import { useRef, useState } from "react";
 import { type DirectionalLight, MathUtils } from "three";
 import { useGame } from "../net/store";
 import { select } from "../ui/state";
+import { AdaptiveResolution, FULL_RESOLUTION } from "./AdaptiveResolution";
 import { AsteroidsMesh } from "./AsteroidsMesh";
 import { ChaseCamera } from "./ChaseCamera";
 import { DriveEffect } from "./DriveEffect";
@@ -19,16 +20,18 @@ export function Scene() {
   const system = findSystem(useSystemId())!;
   const ships = useGame((state) => state.ships);
   const playerId = useGame((state) => state.playerId);
+  const [resolution, setResolution] = useState(FULL_RESOLUTION);
 
   return (
     <Canvas
-      dpr={[1, 2]}
+      dpr={resolution}
       // One picture contains gun barrels and stars, at their real distances.
       gl={{ logarithmicDepthBuffer: true }}
       camera={{ near: 1, far: 1e15 }}
       onPointerMissed={() => select(null)}
     >
       <FrameUpdates />
+      <AdaptiveResolution resolution={resolution} onChange={setResolution} />
       <ChaseCamera />
       <color attach="background" args={["#020308"]} />
       <Sky systemId={system.id} tint={system.star.color} />
