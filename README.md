@@ -1,0 +1,50 @@
+# Idle Space
+
+A multiplayer idle space game for desktop and mobile browsers.
+
+## Develop
+
+Needs Node 24+ and pnpm. Docker is only needed for persistence and the smoke test.
+
+```sh
+pnpm install
+pnpm dev        # client on http://localhost:5173, game server on :2567
+```
+
+Players are kept in memory unless `DATABASE_URL` is set. To test on a phone, open the "Network" address
+that Vite prints. Each browser profile is its own pilot, so use a private window for a second one.
+
+| Command | Purpose |
+|---|---|
+| `pnpm lint`, `pnpm typecheck`, `pnpm test` | Static checks and unit tests |
+| `pnpm stack:up` / `pnpm stack:down` | Run the production image with PostgreSQL on http://localhost:8080 |
+| `pnpm e2e` | Browser smoke test against the running stack, or against `BASE_URL` |
+| `pnpm db:generate` | Create a migration after editing `packages/server/src/db/schema.ts` |
+
+PostgreSQL store tests are skipped unless `TEST_DATABASE_URL` points to a migrated database.
+
+## Layout
+
+- `packages/shared`: game rules used by both sides, such as travel, destinations and message names
+- `packages/server`: Colyseus rooms and PostgreSQL persistence
+- `packages/client`: React Three Fiber scene and HTML interface
+
+## Design rules
+
+- **The server decides.** Clients send intentions ("set course to Cinder"), never results.
+- **Progress is a function of time.** A trip is stored once as origin, target, departure and arrival. Any position
+  is calculated from it, so trips continue while a pilot is offline and need no server ticks. Factories should
+  work the same way.
+- **One server process.** Live rooms are held in memory. More than one replica needs shared Colyseus presence first.
+- **Migrations must suit the previous version too.** They run while it is still serving players.
+
+## Deploy to Railway
+
+`railway.json` configures the build, migrations, health check and shutdown. One-time setup:
+
+1. Push this repository to GitHub.
+2. In Railway, create a project, add **PostgreSQL**, then add a service from the GitHub repository.
+3. On that service, set the variable `DATABASE_URL` to `${{Postgres.DATABASE_URL}}`.
+4. In its settings, select the `main` branch, turn on **Wait for CI**, and generate a public domain.
+
+Each push to `main` is then deployed once the CI workflow passes.

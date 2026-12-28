@@ -1,0 +1,38 @@
+# The production image with a real database, as used by the CI smoke test.
+# For everyday work `pnpm dev` is faster; `docker compose up db` adds persistence to it.
+services:
+  db:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_USER: idle
+      POSTGRES_PASSWORD: idle
+      POSTGRES_DB: idle
+    ports:
+      - "127.0.0.1:5433:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U idle -h 127.0.0.1"]
+      interval: 2s
+      retries: 20
+
+  migrate:
+    build: .
+    image: idle-space
+    command: ["node", "dist/migrate.js"]
+    environment: &app-env
+      DATABASE_URL: postgres://idle:idle@db:5432/idle
+    depends_on:
+      db:
+        condition: service_healthy
+
+  app:
+    image: idle-space
+    environment: *app-env
+    ports:
+      - "127.0.0.1:8080:2567"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:2567/health').then(r => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
+      interval: 3s
+      retries: 10
