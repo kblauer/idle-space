@@ -25,19 +25,33 @@ PostgreSQL store tests are skipped unless `TEST_DATABASE_URL` points to a migrat
 
 ## Layout
 
-- `packages/shared`: game rules used by both sides, such as travel, destinations and message names
+- `packages/shared`: game rules used by both sides, such as flights, the universe and message names
 - `packages/server`: Colyseus rooms and PostgreSQL persistence
 - `packages/client`: React Three Fiber scene and HTML interface
 
 ## Design rules
 
 - **The server decides.** Clients send intentions ("set course to Cinder"), never results.
-- **Progress is a function of time.** A trip is stored once as origin, target, departure and arrival. Any position
-  is calculated from it, so trips continue while a pilot is offline and need no server ticks. Factories should
-  work the same way.
+- **Progress is a function of time.** A flight is stored once as a list of legs with departure and arrival. Any
+  position is calculated from it, so trips continue while a pilot is offline and need no server ticks. Manual
+  flying works the same way: each helm order starts a new leg. Factories should follow this too.
+- **Real scale.** Positions and sizes are in metres, and a system has its star at the origin. Ships are about 36 m
+  long, stations 3 km across, and planets thousands of kilometres.
 - **One server process.** Live rooms are held in memory. More than one replica needs shared Colyseus presence first.
 - **Migrations must suit the previous version too.** The new server applies them on startup, while the old one may
   still be serving players.
+
+## Travel
+
+| Method | Used for | Behaviour |
+|---|---|---|
+| Normal engines | Up to 50 km | Steered by hand or by the autopilot, up to 400 m/s |
+| FTL drive | Anywhere else in the system | Spools for 5 s, then flies straight there. Cannot be stopped |
+| Warp drive | Other systems | Spools for 12 s, then arrives at the star. Cannot be stopped |
+
+Drag to look around, and scroll or pinch to zoom. Click anything in view, or open the map (`M`), to choose a target.
+At the helm, `W`/`S` set the throttle, `A`/`D` and the arrow keys steer, and `X` cuts the throttle. Keys can be
+changed under **Settings** and are saved in the browser.
 
 ## Deploy to Railway
 

@@ -1,40 +1,329 @@
-import type { Vec3 } from "./travel";
+import { add, dot, length, normalize, scale, sub, type Vec3 } from "./vec";
 
-export interface Destination {
+// All positions and sizes are in metres. Each system has its star at the origin.
+export const KM = 1_000;
+export const AU = 1.496e11;
+
+export type PlanetType = "terran" | "lava" | "ice" | "desert" | "gas" | "barren";
+
+interface PlaceBase {
   id: string;
+  systemId: string;
   name: string;
-  kind: "planet" | "station" | "asteroids";
   position: Vec3;
   radius: number;
   color: string;
+  /** Where ships without a berth wait. */
+  rest: Vec3;
 }
 
-export const DESTINATIONS: readonly Destination[] = [
-  { id: "haven", name: "Haven Station", kind: "station", position: { x: 0, y: 0, z: 60 }, radius: 4, color: "#9fb4c7" },
-  { id: "cinder", name: "Cinder", kind: "planet", position: { x: 70, y: 4, z: -20 }, radius: 8, color: "#d9643a" },
-  { id: "verdance", name: "Verdance", kind: "planet", position: { x: -80, y: -6, z: 30 }, radius: 11, color: "#4fae6a" },
-  { id: "drift", name: "The Drift", kind: "asteroids", position: { x: -40, y: 10, z: -95 }, radius: 9, color: "#8a7f72" },
-  { id: "frostfall", name: "Frostfall", kind: "planet", position: { x: 110, y: -10, z: -110 }, radius: 10, color: "#8fd0e8" },
+export interface Star extends PlaceBase {
+  kind: "star";
+}
+export interface Planet extends PlaceBase {
+  kind: "planet";
+  type: PlanetType;
+}
+export interface Station extends PlaceBase {
+  kind: "station";
+  /** Rotation around the y axis. The entrance faces (sin, 0, cos) of it. */
+  facing: number;
+  /** The planet it orbits. */
+  parentId: string;
+}
+export interface AsteroidField extends PlaceBase {
+  kind: "asteroids";
+}
+export type Place = Star | Planet | Station | AsteroidField;
+
+export interface StarSystem {
+  id: string;
+  name: string;
+  /** In light years. */
+  galaxyPosition: Vec3;
+  star: Star;
+  /** Everything in the system, the star first. */
+  places: readonly Place[];
+}
+
+/** Stations are about 3 km across. No part of the model may reach beyond this. */
+export const STATION_RADIUS = 1_800;
+/** Ships line up here, straight in front of the entrance, before docking and after undocking. */
+export const GATE_DISTANCE = 2_200;
+/**
+ * The hollow docking bay, in station coordinates: open towards +z, which is
+ * the only way in or out. The model must match it.
+ */
+export const BAY = { halfWidth: 130, halfHeight: 70, back: -200, front: 500 } as const;
+
+interface StationSpec {
+  id: string;
+  name: string;
+  /** Distance from the planet's centre in planet radii. */
+  orbit: number;
+  /** Degrees between the station and the sun, seen from the planet. */
+  phase: number;
+}
+interface PlanetSpec {
+  id: string;
+  name: string;
+  type: PlanetType;
+  color: string;
+  radiusKm: number;
+  /** Distance from the star in AU. */
+  orbit: number;
+  /** Position on the orbit in degrees. */
+  angle: number;
+  /** Degrees between waiting ships and the sun, seen from the planet. Near 160 the planet is backlit. */
+  phase: number;
+  stations?: StationSpec[];
+}
+interface SystemSpec {
+  id: string;
+  name: string;
+  galaxyPosition: Vec3;
+  star: { color: string; radiusKm: number };
+  planets: PlanetSpec[];
+  fields?: { id: string; name: string; orbit: number; angle: number }[];
+}
+
+const radians = (degrees: number) => (degrees / 180) * Math.PI;
+const polar = (radius: number, degrees: number, y = 0): Vec3 => ({
+  x: Math.cos(radians(degrees)) * radius,
+  y,
+  z: Math.sin(radians(degrees)) * radius,
+});
+
+function buildSystem({ id: systemId, name, galaxyPosition, star, planets, fields = [] }: SystemSpec): StarSystem {
+  const starRadius = star.radiusKm * KM;
+  const starPlace: Star = {
+    kind: "star",
+    id: `${systemId}-star`,
+    systemId,
+    name: `${name} Star`,
+    position: { x: 0, y: 0, z: 0 },
+    radius: starRadius,
+    color: star.color,
+    rest: polar(starRadius * 6, 40, starRadius * 0.6),
+  };
+  const places: Place[] = [starPlace];
+
+  for (const planet of planets) {
+    const radius = planet.radiusKm * KM;
+    const position = polar(planet.orbit * AU, planet.angle);
+    const sunward = planet.angle + 180;
+    places.push({
+      kind: "planet",
+      id: planet.id,
+      systemId,
+      name: planet.name,
+      type: planet.type,
+      color: planet.color,
+      radius,
+      position,
+      rest: add(position, polar(radius * 2.9, sunward + planet.phase, radius * 0.25)),
+    });
+    for (const station of planet.stations ?? []) {
+      const angle = sunward + station.phase;
+      const center = add(position, polar(radius * station.orbit, angle, radius * 0.1));
+      // Ships leave with the planet in view, but beside their path.
+      const facing = radians(90 - (angle + 180 + 35));
+      places.push({
+        kind: "station",
+        id: station.id,
+        systemId,
+        name: station.name,
+        color: "#9fb4c7",
+        radius: STATION_RADIUS,
+        position: center,
+        facing,
+        parentId: planet.id,
+        rest: add(center, { x: Math.sin(facing) * GATE_DISTANCE, y: 0, z: Math.cos(facing) * GATE_DISTANCE }),
+      });
+    }
+  }
+
+  for (const field of fields) {
+    const radius = 18 * KM;
+    const position = polar(field.orbit * AU, field.angle);
+    places.push({
+      kind: "asteroids",
+      id: field.id,
+      systemId,
+      name: field.name,
+      color: "#8a7f72",
+      radius,
+      position,
+      rest: add(position, polar(radius * 1.3, field.angle + 120, radius * 0.1)),
+    });
+  }
+  return { id: systemId, name, galaxyPosition, star: starPlace, places };
+}
+
+export const SYSTEMS: readonly StarSystem[] = [
+  buildSystem({
+    id: "meridian",
+    name: "Meridian",
+    galaxyPosition: { x: 0, y: 0, z: 0 },
+    star: { color: "#ffe2b0", radiusKm: 696_000 },
+    planets: [
+      { id: "cinder", name: "Cinder", type: "lava", color: "#d9643a", radiusKm: 4_200, orbit: 0.35, angle: 200, phase: 100 },
+      {
+        id: "verdance",
+        name: "Verdance",
+        type: "terran",
+        color: "#4fae6a",
+        radiusKm: 6_150,
+        orbit: 0.95,
+        angle: 35,
+        phase: 60,
+        stations: [{ id: "haven", name: "Haven Station", orbit: 2, phase: 75 }],
+      },
+      { id: "frostfall", name: "Frostfall", type: "ice", color: "#8fd0e8", radiusKm: 5_100, orbit: 3.9, angle: 310, phase: 160 },
+      {
+        id: "goliath",
+        name: "Goliath",
+        type: "gas",
+        color: "#d8b083",
+        radiusKm: 64_000,
+        orbit: 6.2,
+        angle: 120,
+        phase: 70,
+        stations: [{ id: "tether", name: "Tether Station", orbit: 1.9, phase: 110 }],
+      },
+    ],
+    fields: [{ id: "drift", name: "The Drift", orbit: 2.3, angle: 255 }],
+  }),
+  buildSystem({
+    id: "kestrel",
+    name: "Kestrel",
+    galaxyPosition: { x: 5.2, y: 0.8, z: -3.1 },
+    star: { color: "#ff9a62", radiusKm: 310_000 },
+    planets: [
+      {
+        id: "ochre",
+        name: "Ochre",
+        type: "desert",
+        color: "#d3a05a",
+        radiusKm: 5_400,
+        orbit: 0.32,
+        angle: 80,
+        phase: 75,
+        stations: [{ id: "perch", name: "Perch Station", orbit: 2.1, phase: 60 }],
+      },
+      { id: "slate", name: "Slate", type: "barren", color: "#8c8f96", radiusKm: 2_300, orbit: 0.7, angle: 230, phase: 50 },
+    ],
+  }),
+  buildSystem({
+    id: "thule",
+    name: "Thule",
+    galaxyPosition: { x: -4.4, y: -1.2, z: -5.6 },
+    star: { color: "#bcd4ff", radiusKm: 1_250_000 },
+    planets: [
+      { id: "anvil", name: "Anvil", type: "lava", color: "#e0562d", radiusKm: 7_300, orbit: 0.8, angle: 15, phase: 160 },
+      {
+        id: "hoarfrost",
+        name: "Hoarfrost",
+        type: "ice",
+        color: "#a9dcf0",
+        radiusKm: 8_800,
+        orbit: 5.4,
+        angle: 145,
+        phase: 80,
+        stations: [{ id: "lantern", name: "Lantern Station", orbit: 1.8, phase: 100 }],
+      },
+      { id: "borealis", name: "Borealis", type: "gas", color: "#7fa6d8", radiusKm: 48_000, orbit: 11, angle: 285, phase: 155 },
+    ],
+    fields: [{ id: "shards", name: "The Shards", orbit: 3, angle: 60 }],
+  }),
+  buildSystem({
+    id: "orison",
+    name: "Orison",
+    galaxyPosition: { x: -6.3, y: 1.5, z: 3.7 },
+    star: { color: "#fff4e0", radiusKm: 810_000 },
+    planets: [
+      { id: "psalm", name: "Psalm", type: "terran", color: "#5c9fc4", radiusKm: 7_000, orbit: 1.2, angle: 165, phase: 160 },
+      {
+        id: "vesper",
+        name: "Vesper",
+        type: "barren",
+        color: "#a08d86",
+        radiusKm: 3_100,
+        orbit: 1.9,
+        angle: 20,
+        phase: 65,
+        stations: [{ id: "chantry", name: "Chantry Station", orbit: 2.2, phase: 45 }],
+      },
+    ],
+  }),
 ];
 
-export const START_DESTINATION_ID = "haven";
+export const START_STATION_ID = "haven";
 
-export function findDestination(id: unknown): Destination | undefined {
-  return DESTINATIONS.find((destination) => destination.id === id);
+const systemsById = new Map<unknown, StarSystem>(SYSTEMS.map((system) => [system.id, system]));
+const placesById = new Map<unknown, Place>(
+  SYSTEMS.flatMap((system) => system.places).map((place) => [place.id, place]),
+);
+
+export function findSystem(id: unknown): StarSystem | undefined {
+  return systemsById.get(id);
 }
 
-/**
- * Where a given ship parks. Derived from the ship id so that ships spread out
- * around a destination instead of overlapping.
- */
-export function parkingSpot(destination: Destination, shipId: string): Vec3 {
-  let hash = 0;
-  for (const char of shipId) hash = (hash * 31 + char.charCodeAt(0)) >>> 0;
-  const angle = ((hash % 360) / 180) * Math.PI;
-  const distance = destination.radius + 5 + (Math.floor(hash / 360) % 5);
+export function findPlace(id: unknown): Place | undefined {
+  return placesById.get(id);
+}
+
+/** Converts a point from station coordinates, where the entrance faces +z. */
+export function fromStation({ position, facing }: Station, { x, y, z }: Vec3): Vec3 {
+  const sin = Math.sin(facing);
+  const cos = Math.cos(facing);
+  return add(position, { x: x * cos + z * sin, y, z: z * cos - x * sin });
+}
+
+/** The inverse of `fromStation`. */
+export function toStation({ position, facing }: Station, point: Vec3): Vec3 {
+  const { x, y, z } = sub(point, position);
+  const sin = Math.sin(facing);
+  const cos = Math.cos(facing);
+  return { x: x * cos - z * sin, y, z: x * sin + z * cos };
+}
+
+function hash(text: string): number {
+  let value = 0;
+  for (const char of text) value = (value * 31 + char.charCodeAt(0)) >>> 0;
+  return value;
+}
+
+/** Where a ship stands in the docking bay, in station coordinates. Derived from its id so that ships spread out. */
+export function berthOf(shipId: string): Vec3 {
+  const slot = hash(shipId) % 40;
   return {
-    x: destination.position.x + Math.cos(angle) * distance,
-    y: destination.position.y + 1,
-    z: destination.position.z + Math.sin(angle) * distance,
+    x: -90 + (slot % 4) * 60,
+    y: slot >= 20 ? 28 : -38,
+    z: -50 + (Math.floor(slot / 4) % 5) * 75,
   };
+}
+
+/** Where a ship ends its trip to a place. Pilots gather close enough to see each other. */
+export function parkingSpot(place: Place, shipId: string): Vec3 {
+  if (place.kind === "station") return fromStation(place, berthOf(shipId));
+  const seed = hash(shipId);
+  return add(place.rest, polar(120 + (Math.floor(seed / 360) % 5) * 90, seed % 360, (seed % 7) * 15 - 45));
+}
+
+/** The direction a ship faces when it waits at a place. */
+export function parkedHeading(place: Place, position: Vec3): Vec3 {
+  if (place.kind === "station") return { x: Math.sin(place.facing), y: 0, z: Math.cos(place.facing) };
+  return normalize(sub(place.position, position));
+}
+
+/** Whether a planet hides the sun at this position. */
+export function isEclipsed(system: StarSystem, position: Vec3): boolean {
+  const sunward = normalize(sub(system.star.position, position));
+  return system.places.some((place) => {
+    if (place.kind !== "planet") return false;
+    const toPlace = sub(place.position, position);
+    const along = dot(toPlace, sunward);
+    return along > 0 && length(sub(toPlace, scale(sunward, along))) < place.radius;
+  });
 }

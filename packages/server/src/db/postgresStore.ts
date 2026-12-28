@@ -1,11 +1,11 @@
-import type { TravelPlan } from "@idle/shared";
-import { and, eq, sql } from "drizzle-orm";
+import type { Flight } from "@idle/shared";
+import { and, eq, isNull, or, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
 import type { PlayerRecord, PlayerStore } from "../store";
 import { players } from "./schema";
 
-const columns = { id: players.id, name: players.name, travel: players.travel };
+const columns = { id: players.id, name: players.name, flight: players.flight };
 
 export class PostgresPlayerStore implements PlayerStore {
   private readonly client: postgres.Sql;
@@ -30,11 +30,19 @@ export class PostgresPlayerStore implements PlayerStore {
     return existing;
   }
 
-  async saveTravel(playerId: string, travel: TravelPlan): Promise<void> {
+  async saveFlight(playerId: string, flight: Flight): Promise<void> {
     await this.db
       .update(players)
-      .set({ travel })
-      .where(and(eq(players.id, playerId), sql`(${players.travel}->>'departAt')::bigint <= ${travel.departAt}`));
+      .set({ flight })
+      .where(
+        and(
+          eq(players.id, playerId),
+          or(
+            isNull(players.flight),
+            sql`(${players.flight}->'legs'->0->>'departAt')::bigint <= ${flight.legs[0]!.departAt}`,
+          ),
+        ),
+      );
   }
 
   async check(): Promise<void> {

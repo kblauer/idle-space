@@ -1,16 +1,17 @@
-import type { TravelPlan } from "@idle/shared";
+import type { Flight } from "@idle/shared";
 
 export interface PlayerRecord {
   id: string;
   name: string;
-  travel: TravelPlan;
+  /** Null until the first order, and for pilots from before flights existed. */
+  flight: Flight | null;
 }
 
 export interface PlayerStore {
   /** Returns the pilot for this token hash, creating it with `fresh` on first contact. */
   loadOrCreate(tokenHash: string, fresh: PlayerRecord): Promise<PlayerRecord>;
-  /** Ignores plans older than the stored one, so out-of-order writes are harmless. */
-  saveTravel(playerId: string, travel: TravelPlan): Promise<void>;
+  /** Ignores flights older than the stored one, so out-of-order writes are harmless. */
+  saveFlight(playerId: string, flight: Flight): Promise<void>;
   /** Rejects when the store is unusable. */
   check(): Promise<void>;
   close(): Promise<void>;
@@ -29,9 +30,10 @@ export class MemoryPlayerStore implements PlayerStore {
     return { ...record };
   }
 
-  async saveTravel(playerId: string, travel: TravelPlan): Promise<void> {
+  async saveFlight(playerId: string, flight: Flight): Promise<void> {
     for (const record of this.byToken.values()) {
-      if (record.id === playerId && record.travel.departAt <= travel.departAt) record.travel = travel;
+      if (record.id !== playerId) continue;
+      if (!record.flight || record.flight.legs[0]!.departAt <= flight.legs[0]!.departAt) record.flight = flight;
     }
   }
 

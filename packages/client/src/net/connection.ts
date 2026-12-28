@@ -1,10 +1,10 @@
 import { Client, type Room } from "@colyseus/sdk";
-import { CLOSE_REPLACED, MSG, SYSTEM_ROOM, type TravelPlan } from "@idle/shared";
+import { CLOSE_REPLACED, GALAXY_ROOM, type HelmOrder, MSG } from "@idle/shared";
 import { setClockOffset, type Ship, useGame } from "./store";
 import { pilotToken } from "./token";
 
 interface SyncedState {
-  ships?: { forEach(callback: (ship: TravelPlan & { name: string }, id: string) => void): void };
+  ships?: { forEach(callback: (ship: { name: string; flight: string }, id: string) => void): void };
 }
 
 const CLOCK_SYNC_INTERVAL_MS = 60_000;
@@ -16,16 +16,21 @@ const client = new Client(endpoint);
 
 let room: Room | null = null;
 
-export function setCourse(destinationId: string): void {
-  room?.send(MSG.setCourse, destinationId);
-}
+/** Orders to the server. It ignores those that are not possible at the moment. */
+export const orders = {
+  setCourse: (placeId: string) => room?.send(MSG.setCourse, placeId),
+  approach: (shipId: string) => room?.send(MSG.approach, shipId),
+  helm: (order: HelmOrder) => room?.send(MSG.helm, order),
+  stop: () => room?.send(MSG.stop),
+  undock: () => room?.send(MSG.undock),
+};
 
 /** Keeps the pilot connected until another tab or device takes over. */
 export async function connect(): Promise<void> {
   for (let attempt = 0; ; attempt++) {
     useGame.setState({ status: "connecting" });
     try {
-      const joined: Room = await client.joinOrCreate(SYSTEM_ROOM, { token: pilotToken() });
+      const joined: Room = await client.joinOrCreate(GALAXY_ROOM, { token: pilotToken() });
       attempt = 0;
       if ((await play(joined)) === CLOSE_REPLACED) {
         useGame.setState({ status: "replaced" });
@@ -64,18 +69,13 @@ async function play(joined: Room): Promise<number> {
   return code;
 }
 
+/** Keeps unchanged ships identical, so that only what changed is parsed and rendered again. */
 function readShips(state: SyncedState): Record<string, Ship> {
+  const known = useGame.getState().ships;
   const ships: Record<string, Ship> = {};
-  state.ships?.forEach((ship, id) => {
-    ships[id] = {
-      id,
-      name: ship.name,
-      destinationId: ship.destinationId,
-      from: { x: ship.from.x, y: ship.from.y, z: ship.from.z },
-      to: { x: ship.to.x, y: ship.to.y, z: ship.to.z },
-      departAt: ship.departAt,
-      arriveAt: ship.arriveAt,
-    };
+  state.ships?.forEach(({ name, flight }, id) => {
+    const ship = known[id];
+    ships[id] = ship?.source === flight ? ship : { id, name, flight: JSON.parse(flight), source: flight };
   });
   return ships;
 }

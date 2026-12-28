@@ -1,0 +1,2 @@
+ALTER TABLE "players" ALTER COLUMN "travel" SET DEFAULT '{"destinationId":"haven","from":{"x":0,"y":1,"z":70},"to":{"x":0,"y":1,"z":70},"departAt":0,"arriveAt":0}'::jsonb;--> statement-breakpoint
+ALTER TABLE "players" ADD COLUMN "flight" jsonb;

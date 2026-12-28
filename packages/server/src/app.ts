@@ -2,10 +2,10 @@ import { existsSync } from "node:fs";
 import path from "node:path";
 import { matchMaker, Server } from "@colyseus/core";
 import { WebSocketTransport } from "@colyseus/ws-transport";
-import { SYSTEM_ROOM } from "@idle/shared";
+import { GALAXY_ROOM } from "@idle/shared";
 import express from "express";
 import type { PlayerStore } from "./store";
-import { SystemRoom } from "./SystemRoom";
+import { GalaxyRoom } from "./GalaxyRoom";
 
 export interface AppOptions {
   store: PlayerStore;
@@ -38,7 +38,7 @@ export function createApp({ store, clientDir }: AppOptions): Server {
       }
     },
   });
-  server.define(SYSTEM_ROOM, SystemRoom, { store });
+  server.define(GALAXY_ROOM, GalaxyRoom, { store });
   server.onShutdown(() => store.close());
   return server;
 }
