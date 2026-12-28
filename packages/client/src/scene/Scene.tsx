@@ -13,6 +13,7 @@ import { frame, updateFrame, useSystemId } from "./frame";
 import { updateMarkers } from "./markers";
 import { PlanetMesh } from "./PlanetMesh";
 import { ShipMesh } from "./ShipMesh";
+import { MiningBeam } from "./MiningBeam";
 import { Dust, Sky } from "./Sky";
 import { StarMesh } from "./StarMesh";
 import { StationMesh } from "./StationMesh";
@@ -42,6 +43,7 @@ export function Scene() {
       {Object.values(ships).map((ship) => (
         <ShipMesh key={ship.id} ship={ship} own={ship.id === playerId} />
       ))}
+      {Object.values(ships).map((ship) => ship.mining && <MiningBeam key={ship.id} ship={ship} job={ship.mining} />)}
       <DriveEffect />
     </Canvas>
   );

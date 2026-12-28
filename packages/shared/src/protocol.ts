@@ -1,3 +1,4 @@
+import type { Assets } from "./mining";
 import type { Vec3 } from "./vec";
 
 /** One room holds every pilot in the galaxy. Clients show the ships in their own system. */
@@ -10,12 +11,22 @@ export const MSG = {
   approach: "approach",
   /** Client -> server. Payload: `HelmOrder`. Takes over from the autopilot. */
   helm: "helm",
-  /** Client -> server. Cancels the trip and brakes. Ignored once a drive is engaged. */
+  /** Client -> server. Payload: rock id. Flies there first if it is out of range. */
+  mine: "mine",
+  /** Client -> server. Payload: `Cargo`, what to sell to the station the ship is docked at. */
+  sell: "sell",
+  /** Client -> server. Cancels the trip and brakes, or stops mining. Ignored once a drive is engaged. */
   stop: "stop",
   /** Client -> server. Leaves the station and waits outside its entrance. */
   undock: "undock",
   /** Client -> server request. Replies with the server time in epoch ms. */
   time: "time",
+  /** Client -> server request. Payload: the new username. Replies with a `NameResult`. */
+  rename: "rename",
+  /** Server -> client. First message after joining: `Welcome`. */
+  welcome: "welcome",
+  /** Server -> client. Payload: the pilot's own `Assets`, whenever they change. */
+  assets: "assets",
 } as const;
 
 /** What the pilot asks for. The server derives the resulting movement. */
@@ -45,13 +56,30 @@ function isFiniteNumber(value: unknown): value is number {
 /** Sent when the same pilot connects from another tab or device. The client must not retry. */
 export const CLOSE_REPLACED = 4100;
 
-export interface JoinOptions {
-  /** Secret that identifies the pilot. Never shared with other clients. */
-  token: string;
+export interface Welcome {
+  playerId: string;
+  assets: Assets;
 }
 
-const TOKEN_PATTERN = /^[0-9a-f]{64}$/;
+export type NameResult = "ok" | "invalid" | "taken" | "failed";
 
-export function isToken(value: unknown): value is string {
-  return typeof value === "string" && TOKEN_PATTERN.test(value);
+/** Reply of `GET /api/account`. */
+export interface Account {
+  signedIn: boolean;
+  /** Null until the pilot has chosen a username. */
+  name: string | null;
+  /** The ways to sign in that this server offers. */
+  google: boolean;
+  guest: boolean;
+}
+
+export const NAME_MAX = 16;
+export const NAME_RULES = "3 to 16 letters, digits, spaces, dashes or underscores";
+
+/** Returns the trimmed username, or undefined if it is not allowed. */
+export function parseName(value: unknown): string | undefined {
+  if (typeof value !== "string") return undefined;
+  const name = value.trim();
+  // Single separators only, so that names which look the same are the same.
+  return name.length >= 3 && name.length <= NAME_MAX && /^[a-z0-9]+([ _-][a-z0-9]+)*$/i.test(name) ? name : undefined;
 }

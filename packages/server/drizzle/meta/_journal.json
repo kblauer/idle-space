@@ -15,6 +15,13 @@
       "when": 1798434987245,
       "tag": "0001_rare_ted_forrester",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1798448381038,
+      "tag": "0002_accounts_and_cargo",
+      "breakpoints": true
     }
   ]
 }

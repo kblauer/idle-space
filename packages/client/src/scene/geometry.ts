@@ -1,3 +1,4 @@
+import { createRandom } from "@idle/shared";
 import { BoxGeometry, type BufferGeometry, CanvasTexture, Color, Euler, Float32BufferAttribute, Matrix4, Quaternion, RepeatWrapping, SRGBColorSpace, Vector3 } from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 
@@ -49,17 +50,6 @@ export function buildBlocks(blocks: readonly Block[], tile: number): BufferGeome
     return box.applyMatrix4(new Matrix4().compose(new Vector3(...at), rotation, new Vector3(1, 1, 1)));
   });
   return mergeGeometries(parts);
-}
-
-/** Small seeded generator (mulberry32), so that every player sees the same models. */
-export function createRandom(seed: number): () => number {
-  let state = seed;
-  return () => {
-    state = (state + 0x6d2b79f5) | 0;
-    let t = Math.imul(state ^ (state >>> 15), 1 | state);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
 }
 
 const TEXTURE_SIZE = 512;

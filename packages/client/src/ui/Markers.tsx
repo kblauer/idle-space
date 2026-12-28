@@ -1,4 +1,4 @@
-import { findSystem, type Place, sampleFlight } from "@idle/shared";
+import { findRock, findSystem, MINERALS, type Place, sampleFlight } from "@idle/shared";
 import { useEffect, useRef } from "react";
 import { type Ship, useGame } from "../net/store";
 import { frame, useSystemId } from "../scene/frame";
@@ -19,7 +19,26 @@ export function Markers() {
         <PlaceMarker key={place.id} place={place} />
       ))}
       {Object.values(ships).map((ship) => ship.id !== playerId && <ShipMarker key={ship.id} ship={ship} />)}
+      <RockMarker />
     </div>
+  );
+}
+
+/** Only for the selected asteroid: there are hundreds. */
+function RockMarker() {
+  const id = useUi(({ selection }) => (selection?.kind === "rock" ? selection.id : null));
+  const rock = findRock(id);
+  if (!rock) return null;
+  return (
+    <MarkerButton
+      selection={{ kind: "rock", id: rock.id }}
+      icon="asteroids"
+      name={MINERALS[rock.mineral].name}
+      // Shown at any size.
+      radius={0}
+      priority={0}
+      position={() => (rock.systemId === frame.own.systemId && !frame.indoors ? rock.position : null)}
+    />
   );
 }
 

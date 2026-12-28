@@ -1,4 +1,5 @@
-import { add, dot, length, normalize, scale, sub, type Vec3 } from "./vec";
+import { createRandom, hash } from "./random";
+import { add, distance, dot, length, normalize, scale, sub, type Vec3 } from "./vec";
 
 // All positions and sizes are in metres. Each system has its star at the origin.
 export const KM = 1_000;
@@ -84,7 +85,14 @@ interface SystemSpec {
   galaxyPosition: Vec3;
   star: { color: string; radiusKm: number };
   planets: PlanetSpec[];
-  fields?: { id: string; name: string; orbit: number; angle: number }[];
+  /** Belts at a fixed place. `scatterBelts` adds more. */
+  fields?: BeltSpec[];
+}
+interface BeltSpec {
+  id: string;
+  name: string;
+  orbit: number;
+  angle: number;
 }
 
 const radians = (degrees: number) => (degrees / 180) * Math.PI;
@@ -94,7 +102,56 @@ const polar = (radius: number, degrees: number, y = 0): Vec3 => ({
   z: Math.sin(radians(degrees)) * radius,
 });
 
-function buildSystem({ id: systemId, name, galaxyPosition, star, planets, fields = [] }: SystemSpec): StarSystem {
+const MAX_EXTRA_BELTS = 3;
+const BELT_NAMES = [
+  "Gravel Run",
+  "Broken Crown",
+  "The Tailings",
+  "Pale Belt",
+  "Miser's Reach",
+  "The Crumbs",
+  "Hollow Belt",
+  "Long Dust",
+  "Rook's Scatter",
+  "Ember Shoals",
+  "Tinker's Belt",
+  "The Remnant",
+];
+
+/**
+ * Adds a random number of belts between the innermost and the outermost planet. Seeded with the system's id: the
+ * number and the places never change, and are the same for everyone.
+ */
+function scatterBelts({ id: systemId, planets, fields = [] }: SystemSpec): BeltSpec[] {
+  const random = createRandom(hash(systemId));
+  const orbits = planets.map((planet) => planet.orbit);
+  const [min, max] = [Math.min(...orbits), Math.max(...orbits)];
+  // Roughly where things are on the map, which has a logarithmic scale.
+  const onMap = ({ orbit, angle }: { orbit: number; angle: number }) =>
+    polar(15 + (28 * Math.log(orbit / min)) / Math.log(max / min), angle);
+  const taken = [...planets, ...fields].map(onMap);
+
+  const belts = [...fields];
+  const count = belts.length + Math.floor(random() * MAX_EXTRA_BELTS) + 1;
+  const firstName = hash(`${systemId} belts`);
+  while (belts.length < count) {
+    const free = (belt: BeltSpec) => Math.min(...taken.map((other) => distance(other, onMap(belt))));
+    const number = belts.length - fields.length + 1;
+    const candidates = Array.from({ length: 12 }, () => ({
+      id: `${systemId}-belt-${number}`,
+      name: BELT_NAMES[(firstName + number) % BELT_NAMES.length]!,
+      orbit: min * (max / min) ** (0.1 + 0.8 * random()),
+      angle: random() * 360,
+    }));
+    const belt = candidates.reduce((a, b) => (free(a) >= free(b) ? a : b));
+    belts.push(belt);
+    taken.push(onMap(belt));
+  }
+  return belts;
+}
+
+function buildSystem(spec: SystemSpec): StarSystem {
+  const { id: systemId, name, galaxyPosition, star, planets } = spec;
   const starRadius = star.radiusKm * KM;
   const starPlace: Star = {
     kind: "star",
@@ -143,7 +200,7 @@ function buildSystem({ id: systemId, name, galaxyPosition, star, planets, fields
     }
   }
 
-  for (const field of fields) {
+  for (const field of scatterBelts(spec)) {
     const radius = 18 * KM;
     const position = polar(field.orbit * AU, field.angle);
     places.push({
@@ -154,7 +211,7 @@ function buildSystem({ id: systemId, name, galaxyPosition, star, planets, fields
       color: "#8a7f72",
       radius,
       position,
-      rest: add(position, polar(radius * 1.3, field.angle + 120, radius * 0.1)),
+      rest: add(position, polar(radius * 1.08, field.angle + 120, radius * 0.05)),
     });
   }
   return { id: systemId, name, galaxyPosition, star: starPlace, places };
@@ -286,12 +343,6 @@ export function toStation({ position, facing }: Station, point: Vec3): Vec3 {
   const sin = Math.sin(facing);
   const cos = Math.cos(facing);
   return { x: x * cos - z * sin, y, z: x * sin + z * cos };
-}
-
-function hash(text: string): number {
-  let value = 0;
-  for (const char of text) value = (value * 31 + char.charCodeAt(0)) >>> 0;
-  return value;
 }
 
 /** Where a ship stands in the docking bay, in station coordinates. Derived from its id so that ships spread out. */

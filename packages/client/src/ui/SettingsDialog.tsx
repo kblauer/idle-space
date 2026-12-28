@@ -1,23 +1,12 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { type Action, ACTION_IDS, ACTIONS, bind, bindingOf, resetBindings, useBindings } from "./bindings";
-import { setSettingsOpen } from "./state";
+import { Window } from "./Window";
 
 export function SettingsDialog() {
-  const dialog = useRef<HTMLDivElement>(null);
-  useEffect(() => dialog.current?.focus(), []);
-
   return (
-    <div className="overlay">
-      <div ref={dialog} className="panel settings" role="dialog" aria-modal="true" aria-label="Settings" tabIndex={-1}>
-        <header>
-          <strong>Settings</strong>
-          <button type="button" aria-label="Close settings" onClick={() => setSettingsOpen(false)}>
-            ✕
-          </button>
-        </header>
-        <Controls />
-      </div>
-    </div>
+    <Window title="Settings">
+      <Controls />
+    </Window>
   );
 }
 

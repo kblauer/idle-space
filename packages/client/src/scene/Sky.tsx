@@ -1,4 +1,4 @@
-import { length } from "@idle/shared";
+import { createRandom, length } from "@idle/shared";
 import { useFrame, useThree } from "@react-three/fiber";
 import { useEffect, useMemo, useRef } from "react";
 import {
@@ -14,7 +14,6 @@ import {
 } from "three";
 import { bakeSphereMap, seedOf } from "./bake";
 import { frame } from "./frame";
-import { createRandom } from "./geometry";
 import { NEBULA_FRAGMENT, NEBULA_SHADER, SPHERE_VERTEX } from "./planetShaders";
 
 /** Behind everything else, but within the camera's far plane. */

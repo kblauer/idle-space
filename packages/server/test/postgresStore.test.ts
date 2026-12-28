@@ -1,31 +1,66 @@
-import { randomBytes, randomUUID } from "node:crypto";
-import { findPlace, parkedAt } from "@idle/shared";
+import { randomUUID } from "node:crypto";
+import type { PlayerProgress } from "../src/store";
 import { afterAll, describe, expect, it } from "vitest";
+import { createAuth } from "../src/auth";
+import { openDatabase } from "../src/db/database";
 import { PostgresPlayerStore } from "../src/db/postgresStore";
 
 // Needs a migrated database. CI always sets this.
 const url = process.env.TEST_DATABASE_URL;
 
 describe.skipIf(!url)("PostgresPlayerStore", () => {
-  const store = new PostgresPlayerStore(url ?? "postgres://unused");
+  const db = openDatabase(url ?? "postgres://unused");
+  const store = new PostgresPlayerStore(db);
+  const baseURL = "http://localhost";
+  const auth = createAuth({ baseURL, secret: "a-secret-that-is-only-used-in-tests", guests: true, db });
   afterAll(() => store.close());
 
-  const fresh = () => ({ id: randomUUID(), name: "Pilot-TEST", flight: null });
+  const newName = () => randomUUID().slice(0, 13);
+  /** Signs in like a browser would, which also covers the auth tables. */
+  async function newUser(): Promise<string> {
+    const response = await auth.handler(
+      new Request(`${baseURL}/api/auth/sign-in/anonymous`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Origin: baseURL },
+        body: "{}",
+      }),
+    );
+    const cookie = response.headers.getSetCookie().map((value) => value.split(";")[0]).join("; ");
+    return (await auth.userIdOf(new Headers({ cookie })))!;
+  }
 
-  it("creates one pilot for simultaneous first contacts", async () => {
-    const hash = randomBytes(32).toString("hex");
-    const [a, b] = await Promise.all([store.loadOrCreate(hash, fresh()), store.loadOrCreate(hash, fresh())]);
+  it("creates one pilot for simultaneous attempts", async () => {
+    const userId = await newUser();
+    expect(await store.load(userId)).toBeNull();
+    const [a, b] = await Promise.all([store.create(userId, newName()), store.create(userId, newName())]);
+    expect(a).not.toBeNull();
     expect(a).toEqual(b);
-    expect(a.flight).toBeNull();
+    expect(a).toMatchObject({ flight: null, credits: 0, cargo: {}, mining: null, revision: 0 });
   });
 
-  it("keeps the newest flight when writes arrive out of order", async () => {
-    const hash = randomBytes(32).toString("hex");
-    const player = await store.loadOrCreate(hash, fresh());
-    const older = parkedAt(findPlace("cinder")!, player.id, 2_000);
-    const newer = parkedAt(findPlace("drift")!, player.id, 3_000);
-    await store.saveFlight(player.id, newer);
-    await store.saveFlight(player.id, older);
-    expect((await store.loadOrCreate(hash, fresh())).flight).toEqual(newer);
+  it("keeps usernames unique regardless of case", async () => {
+    const name = newName();
+    const first = (await store.create(await newUser(), name))!;
+    const userId = await newUser();
+    expect(await store.create(userId, name.toUpperCase())).toBeNull();
+    const second = (await store.create(userId, newName()))!;
+    expect(await store.rename(second.id, name.toUpperCase())).toBe(false);
+    expect(await store.rename(first.id, name.toUpperCase())).toBe(true);
+  });
+
+  it("keeps the newest progress when writes arrive out of order", async () => {
+    const userId = await newUser();
+    const { id } = (await store.create(userId, newName()))!;
+    const older: PlayerProgress = { flight: null, credits: 1, cargo: { ferrite: 3 }, mining: null, revision: 1 };
+    const newer: PlayerProgress = {
+      flight: null,
+      credits: 3_000_000_000,
+      cargo: {},
+      mining: { rockId: "drift:0", startAt: 1, endAt: 2 },
+      revision: 2,
+    };
+    await store.save(id, newer);
+    await store.save(id, older);
+    expect(await store.load(userId)).toMatchObject(newer);
   });
 });
