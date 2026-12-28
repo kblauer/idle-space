@@ -1,57 +1,88 @@
-import { OrbitControls, Stars } from "@react-three/drei";
-import { Canvas, useFrame, useThree } from "@react-three/fiber";
-import { DESTINATIONS, parkedAt, positionAt, type TravelPlan } from "@idle/shared";
-import { type ComponentRef, useRef } from "react";
-import { Vector3 } from "three";
-import { serverNow, useGame } from "../net/store";
-import { DestinationMesh } from "./DestinationMesh";
-import { LabelLayer } from "./Label";
+import { findSystem, isEclipsed, normalize, scale, type StarSystem } from "@idle/shared";
+import { Canvas, useFrame } from "@react-three/fiber";
+import { useRef, useState } from "react";
+import { type DirectionalLight, MathUtils } from "three";
+import { useGame } from "../net/store";
+import { select } from "../ui/state";
+import { AdaptiveResolution, FULL_RESOLUTION } from "./AdaptiveResolution";
+import { AsteroidsMesh } from "./AsteroidsMesh";
+import { ChaseCamera } from "./ChaseCamera";
+import { DriveEffect } from "./DriveEffect";
+import { frame, updateFrame, useSystemId } from "./frame";
+import { updateMarkers } from "./markers";
+import { PlanetMesh } from "./PlanetMesh";
 import { ShipMesh } from "./ShipMesh";
-
-const HOME: TravelPlan = parkedAt(DESTINATIONS[0]!.position, DESTINATIONS[0]!.id, 0);
+import { Dust, Sky } from "./Sky";
+import { StarMesh } from "./StarMesh";
+import { StationMesh } from "./StationMesh";
 
 export function Scene() {
+  const system = findSystem(useSystemId())!;
   const ships = useGame((state) => state.ships);
   const playerId = useGame((state) => state.playerId);
+  const [resolution, setResolution] = useState(FULL_RESOLUTION);
 
   return (
-    <>
-      <LabelLayer />
-      <Canvas dpr={[1, 2]} camera={{ position: [14, 10, 24], fov: 55, far: 1500 }}>
-        <color attach="background" args={["#05070f"]} />
-        {/* Fill light, so that sides facing away from the sun stay readable. */}
-        <ambientLight intensity={1.6} />
-        <pointLight position={[0, 0, 0]} intensity={3} decay={0} color="#fff1d6" />
-        <Stars radius={400} depth={80} count={1500} factor={8} saturation={0} fade speed={0} />
-        <mesh>
-          <icosahedronGeometry args={[14, 1]} />
-          <meshBasicMaterial color="#ffd27a" />
-        </mesh>
-        {DESTINATIONS.map((destination) => (
-          <DestinationMesh key={destination.id} destination={destination} />
-        ))}
-        {Object.values(ships).map((ship) => (
-          <ShipMesh key={ship.id} ship={ship} own={ship.id === playerId} />
-        ))}
-        <FollowCamera plan={(playerId && ships[playerId]) || HOME} />
-      </Canvas>
-    </>
+    <Canvas
+      dpr={resolution}
+      // One picture contains gun barrels and stars, at their real distances.
+      gl={{ logarithmicDepthBuffer: true }}
+      camera={{ near: 1, far: 1e15 }}
+      onPointerMissed={() => select(null)}
+    >
+      <FrameUpdates />
+      <AdaptiveResolution resolution={resolution} onChange={setResolution} />
+      <ChaseCamera />
+      <color attach="background" args={["#020308"]} />
+      <Sky systemId={system.id} tint={system.star.color} />
+      <Dust />
+      <Sunlight system={system} />
+      <Places system={system} />
+      {Object.values(ships).map((ship) => (
+        <ShipMesh key={ship.id} ship={ship} own={ship.id === playerId} />
+      ))}
+      <DriveEffect />
+    </Canvas>
   );
 }
 
-/** Orbits around the player's ship and moves along with it. */
-function FollowCamera({ plan }: { plan: TravelPlan }) {
-  const controls = useRef<ComponentRef<typeof OrbitControls>>(null);
-  const camera = useThree((state) => state.camera);
-  const delta = useRef(new Vector3());
-
-  useFrame(() => {
-    if (!controls.current) return;
-    const { x, y, z } = positionAt(plan, serverNow());
-    delta.current.set(x, y, z).sub(controls.current.target);
-    controls.current.target.add(delta.current);
-    camera.position.add(delta.current);
+function Places({ system }: { system: StarSystem }) {
+  return system.places.map((place) => {
+    switch (place.kind) {
+      case "star":
+        return <StarMesh key={place.id} star={place} />;
+      case "planet":
+        return <PlanetMesh key={place.id} planet={place} sunColor={system.star.color} />;
+      case "station":
+        return <StationMesh key={place.id} station={place} />;
+      case "asteroids":
+        return <AsteroidsMesh key={place.id} field={place} />;
+    }
   });
+}
 
-  return <OrbitControls ref={controls} enablePan={false} minDistance={8} maxDistance={220} />;
+/** Negative priorities run first: the frame, then the camera, then everything that depends on them. */
+function FrameUpdates() {
+  useFrame(updateFrame, -2);
+  useFrame(({ camera, size }) => updateMarkers(camera, size.width, size.height));
+  return null;
+}
+
+/** Lights ships, stations and asteroids. Planets are too far apart to share one direction. */
+function Sunlight({ system }: { system: StarSystem }) {
+  const light = useRef<DirectionalLight>(null);
+  useFrame((_, delta) => {
+    if (!light.current) return;
+    const { x, y, z } = normalize(scale(frame.own.position, -1));
+    light.current.position.set(x, y, z);
+    const intensity = isEclipsed(system, frame.own.position) ? 0.12 : 3.2;
+    light.current.intensity = MathUtils.damp(light.current.intensity, intensity, 3, delta);
+  });
+  return (
+    <>
+      <directionalLight ref={light} color={system.star.color} />
+      {/* Keeps the side facing away from the sun readable. */}
+      <hemisphereLight args={["#9fb4dc", "#4a4652", 1.7]} />
+    </>
+  );
 }

@@ -1,9 +1,12 @@
-import type { TravelPlan } from "@idle/shared";
+import type { Flight } from "@idle/shared";
 import { create } from "zustand";
 
-export interface Ship extends TravelPlan {
+export interface Ship {
   id: string;
   name: string;
+  flight: Flight;
+  /** The flight as received. */
+  source: string;
 }
 
 export type Status = "connecting" | "online" | "replaced";

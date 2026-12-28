@@ -1,0 +1,467 @@
+import {
+  BAY,
+  findPlace,
+  findSystem,
+  fromStation,
+  GATE_DISTANCE,
+  parkedHeading,
+  parkingSpot,
+  type Place,
+  type StarSystem,
+  type Station,
+  STATION_RADIUS,
+  toStation,
+} from "./universe";
+import { add, distance, dot, length, normalize, scale, sub, type Vec3 } from "./vec";
+
+/** Top speed under normal engines, in metres per second. */
+export const IMPULSE_SPEED = 400;
+const IMPULSE_ACCELERATION = 40;
+/** Places closer than this are reached with normal engines, everything else in the system with the FTL drive. */
+export const IMPULSE_RANGE = 50_000;
+const FTL_SPOOL_MS = 5_000;
+const WARP_SPOOL_MS = 12_000;
+/** Each of the two halves: out of the old system and into the new one. */
+const WARP_HALF_MS = 4_000;
+/** How far a ship visibly travels in each half. */
+const WARP_RUN = 1e13;
+
+/** Time constant with which a ship under manual control follows its orders. */
+const HELM_RESPONSE_S = 1.2;
+const BRAKE_MS = 3_600;
+
+/** Approaching ships stop this far from each other. */
+const APPROACH_GAP = 150;
+const STATION_CLEARANCE = STATION_RADIUS * 1.05;
+
+/** Follows a fixed path. */
+export interface PathLeg {
+  mode: "impulse" | "ftl" | "warpOut" | "warpIn";
+  systemId: string;
+  path: Vec3[];
+  departAt: number;
+  arriveAt: number;
+}
+
+/** Eases from the initial velocity towards `throttle` along `heading`. */
+export interface DriftLeg {
+  /** `helm` is open-ended: it lasts until the next order. */
+  mode: "helm" | "brake" | "spoolFtl" | "spoolWarp";
+  systemId: string;
+  from: Vec3;
+  velocity: Vec3;
+  heading: Vec3;
+  throttle: number;
+  departAt: number;
+  arriveAt: number;
+}
+
+export type Leg = PathLeg | DriftLeg;
+
+/**
+ * Everything a ship will do until its next order, as a pure function of time.
+ * The server only syncs the plan; every client derives the position from it, so
+ * ships in flight cost no bandwidth and keep travelling while their pilot is
+ * offline. All times are server epoch ms.
+ */
+export interface Flight {
+  /** The place where the flight ends. Null in open space and under manual control. */
+  destinationId: string | null;
+  /** Never empty, and without gaps in time. */
+  legs: Leg[];
+}
+
+export interface FlightSample {
+  leg: Leg;
+  systemId: string;
+  position: Vec3;
+  velocity: Vec3;
+  /** Unit vector the ship's nose points to. */
+  heading: Vec3;
+  /** Linear progress of the current leg in [0, 1]. */
+  progress: number;
+  arrived: boolean;
+}
+
+export function sampleFlight(flight: Flight, now: number): FlightSample {
+  const leg = flight.legs.find((candidate) => now < candidate.arriveAt) ?? flight.legs.at(-1)!;
+  const arrived = hasArrived(flight, now);
+  const duration = leg.arriveAt - leg.departAt;
+  const progress = duration > 0 ? Math.min(1, Math.max(0, (now - leg.departAt) / duration)) : 1;
+  const common = { leg, systemId: leg.systemId, progress, arrived };
+
+  if ("from" in leg) return { ...common, ...drift(leg, now), heading: leg.heading };
+
+  const { position, heading, speed } = followPath(leg, progress);
+  const place = arrived ? findPlace(flight.destinationId) : undefined;
+  return {
+    ...common,
+    position,
+    velocity: scale(heading, speed),
+    heading: place ? parkedHeading(place, position) : heading,
+  };
+}
+
+/** Manual flights never arrive. */
+export function hasArrived(flight: Flight, now: number): boolean {
+  const last = flight.legs.at(-1)!;
+  return last.mode !== "helm" && now >= last.arriveAt;
+}
+
+/** The station a ship is docked at, if any. */
+export function dockedAt(flight: Flight, now: number): Station | undefined {
+  const place = findPlace(flight.destinationId);
+  return place?.kind === "station" && hasArrived(flight, now) ? place : undefined;
+}
+
+/** True between the end of the spool-up and the arrival. Nothing can change a ship's course then. */
+export function isDriveEngaged(flight: Flight, now: number): boolean {
+  const { leg, arrived } = sampleFlight(flight, now);
+  return !arrived && (leg.mode === "ftl" || leg.mode === "warpOut" || leg.mode === "warpIn");
+}
+
+function drift(leg: DriftLeg, now: number): { position: Vec3; velocity: Vec3 } {
+  const end = leg.mode === "helm" ? now : Math.min(now, leg.arriveAt);
+  const seconds = Math.max(0, end - leg.departAt) / 1000;
+  const target = scale(leg.heading, leg.throttle * IMPULSE_SPEED);
+  const excess = sub(leg.velocity, target);
+  const decay = Math.exp(-seconds / HELM_RESPONSE_S);
+  return {
+    position: add(leg.from, add(scale(target, seconds), scale(excess, HELM_RESPONSE_S * (1 - decay)))),
+    velocity: add(target, scale(excess, decay)),
+  };
+}
+
+function followPath({ mode, path, departAt, arriveAt }: PathLeg, progress: number) {
+  const total = pathLength(path);
+  const seconds = (arriveAt - departAt) / 1000;
+  const profile =
+    mode === "impulse" ? impulseProfile(total, progress * seconds) : driveProfile(mode, total, progress, seconds);
+  const speed = progress >= 1 ? 0 : profile.speed;
+
+  let remaining = progress >= 1 ? Infinity : profile.distance;
+  for (let i = 1; ; i++) {
+    const from = path[i - 1]!;
+    const to = path[i] ?? from;
+    const size = distance(from, to);
+    if (remaining <= size || i >= path.length - 1) {
+      const heading = normalize(sub(to, from));
+      return { position: remaining >= size ? to : add(from, scale(heading, remaining)), heading, speed };
+    }
+    remaining -= size;
+  }
+}
+
+function pathLength(path: Vec3[]): number {
+  let total = 0;
+  for (let i = 1; i < path.length; i++) total += distance(path[i - 1]!, path[i]!);
+  return total;
+}
+
+interface Profile {
+  distance: number;
+  speed: number;
+}
+
+function impulseTiming(total: number) {
+  const ramp = Math.min(IMPULSE_SPEED / IMPULSE_ACCELERATION, Math.sqrt(total / IMPULSE_ACCELERATION));
+  const speed = IMPULSE_ACCELERATION * ramp;
+  return { ramp, speed, seconds: speed > 0 ? ramp + total / speed : 0 };
+}
+
+/** Accelerates, cruises and brakes. */
+function impulseProfile(total: number, elapsed: number): Profile {
+  const { ramp, speed, seconds } = impulseTiming(total);
+  const left = Math.max(0, seconds - elapsed);
+  if (left < ramp && left < elapsed) {
+    return { distance: total - (IMPULSE_ACCELERATION * left ** 2) / 2, speed: IMPULSE_ACCELERATION * left };
+  }
+  if (elapsed < ramp) {
+    return { distance: (IMPULSE_ACCELERATION * elapsed ** 2) / 2, speed: IMPULSE_ACCELERATION * elapsed };
+  }
+  return { distance: speed * (elapsed - ramp / 2), speed };
+}
+
+/**
+ * Exponential, so that both the first kilometres and the last ones are visible
+ * even when the trip spans billions of them.
+ */
+function driveProfile(mode: "ftl" | "warpOut" | "warpIn", total: number, t: number, seconds: number): Profile {
+  if (mode === "ftl") {
+    return t < 0.5
+      ? driveProfile("warpOut", total / 2, t * 2, seconds / 2)
+      : shift(driveProfile("warpIn", total / 2, t * 2 - 1, seconds / 2), total / 2);
+  }
+  if (mode === "warpIn") {
+    const mirrored = driveProfile("warpOut", total, 1 - t, seconds);
+    return { distance: total - mirrored.distance, speed: mirrored.speed };
+  }
+  const k = Math.log(1 + total / 1_000);
+  const scaleBy = total / Math.expm1(k);
+  return { distance: scaleBy * Math.expm1(k * t), speed: (scaleBy * k * Math.exp(k * t)) / seconds };
+}
+
+function shift({ distance, speed }: Profile, by: number): Profile {
+  return { distance: distance + by, speed };
+}
+
+function ftlDurationMs(total: number): number {
+  return Math.round(4_000 + 2_000 * Math.max(0, Math.log10(total / IMPULSE_RANGE)));
+}
+
+/** A flight that is already over. */
+export function parkedAt(place: Place, shipId: string, now: number): Flight {
+  const spot = parkingSpot(place, shipId);
+  return {
+    destinationId: place.id,
+    legs: [{ mode: "impulse", systemId: place.systemId, path: [spot], departAt: now, arriveAt: now }],
+  };
+}
+
+/** Plans the trip to a place. Null when the order has no effect, as while a drive is engaged. */
+export function planCourse(flight: Flight, shipId: string, place: Place, now: number): Flight | null {
+  if (flight.destinationId === place.id || isDriveEngaged(flight, now)) return null;
+  const plan = new Planner(flight, now);
+  if (place.systemId !== plan.system.id) {
+    // Warp drives only lock on to stars.
+    if (place.kind !== "star") return null;
+    plan.warpTo(findSystem(place.systemId)!, parkingSpot(place, shipId));
+  } else {
+    plan.flyTo(parkingSpot(place, shipId), place.kind === "station" ? place : undefined);
+  }
+  return plan.finish(place.id);
+}
+
+/** Plans a trip to where another ship is now, or to the station it is at. */
+export function planApproach(flight: Flight, shipId: string, target: Flight, now: number): Flight | null {
+  if (isDriveEngaged(flight, now) || isDriveEngaged(target, now)) return null;
+  const other = sampleFlight(target, now);
+  const plan = new Planner(flight, now);
+  if (plan.system.id !== other.systemId) return null;
+  const station = stationAround(plan.system, other.position);
+  if (station) return planCourse(flight, shipId, station, now);
+
+  const gap = sub(plan.position, other.position);
+  if (length(gap) < 2 * APPROACH_GAP) return null;
+  plan.flyTo(add(other.position, scale(normalize(gap), APPROACH_GAP)));
+  return plan.finish(null);
+}
+
+/** Leaves the station and waits in front of the entrance. */
+export function planUndock(flight: Flight, now: number): Flight | null {
+  if (!dockedAt(flight, now)) return null;
+  const plan = new Planner(flight, now);
+  plan.leaveStation();
+  return plan.finish(null);
+}
+
+/** Applies a helm order. Null when the ship is docked or a drive is engaged. */
+export function planHelm(flight: Flight, heading: Vec3, throttle: number, now: number): Flight | null {
+  if (dockedAt(flight, now) || isDriveEngaged(flight, now)) return null;
+  const { systemId, position, velocity } = sampleFlight(flight, now);
+  return {
+    destinationId: null,
+    legs: [{ mode: "helm", systemId, from: position, velocity, heading, throttle, departAt: now, arriveAt: now }],
+  };
+}
+
+/** Lets go of the helm, so that a ship without a pilot does not fly on forever. Trips stay as they are. */
+export function releaseHelm(flight: Flight, now: number): Flight {
+  const leg = flight.legs[0]!;
+  if (leg.mode !== "helm" || leg.throttle === 0) return flight;
+  return planHelm(flight, leg.heading, 0, now) ?? flight;
+}
+
+/** Builds a flight leg by leg, starting from where a ship is now. */
+class Planner {
+  system: StarSystem;
+  position: Vec3;
+  private velocity: Vec3;
+  private heading: Vec3;
+  private time: number;
+  private readonly legs: Leg[] = [];
+
+  constructor(flight: Flight, now: number) {
+    const here = sampleFlight(flight, now);
+    this.system = findSystem(here.systemId)!;
+    this.position = here.position;
+    this.velocity = here.velocity;
+    this.heading = here.heading;
+    this.time = now;
+  }
+
+  finish(destinationId: string | null): Flight {
+    return { destinationId, legs: this.legs };
+  }
+
+  /** `dock` is the station that contains the spot. */
+  flyTo(spot: Vec3, dock?: Station): void {
+    if (distance(this.position, spot) <= IMPULSE_RANGE) {
+      this.brake();
+      this.impulse(this.nearbyPath(spot, dock));
+      return;
+    }
+    this.leaveStation();
+    const target = dock ? gateOf(dock) : spot;
+    this.drift("spoolFtl", FTL_SPOOL_MS, this.routeTo(target)[0]!);
+    this.follow("ftl", this.routeTo(target), ftlDurationMs);
+    if (dock) this.impulse(dockingPath(dock, spot));
+  }
+
+  warpTo(target: StarSystem, spot: Vec3): void {
+    this.leaveStation();
+    const run = scale(normalize(sub(target.galaxyPosition, this.system.galaxyPosition)), WARP_RUN);
+    this.drift("spoolWarp", WARP_SPOOL_MS, this.routeTo(add(this.position, run))[0]!);
+    this.follow("warpOut", this.routeTo(add(this.position, run)), () => WARP_HALF_MS);
+    this.system = target;
+    this.position = sub(spot, run);
+    this.follow("warpIn", this.routeTo(spot), () => WARP_HALF_MS);
+  }
+
+  leaveStation(): void {
+    const station = stationAround(this.system, this.position);
+    if (!station) return;
+    this.brake();
+    this.impulse(exitPath(station, this.position));
+  }
+
+  private nearbyPath(spot: Vec3, dock?: Station): Vec3[] {
+    const around = stationAround(this.system, this.position);
+    if (dock && around === dock && isInBay(dock, this.position)) return dockingPath(dock, spot);
+    const exit = around ? exitPath(around, this.position) : [];
+    const outside = exit.at(-1) ?? this.position;
+    const path = route(this.system, outside, dock ? gateOf(dock) : spot);
+    return [...exit, ...path, ...(dock ? dockingPath(dock, spot) : [])];
+  }
+
+  private routeTo(target: Vec3): Vec3[] {
+    return route(this.system, this.position, target);
+  }
+
+  private brake(): void {
+    if (length(this.velocity) > 5) this.drift("brake", BRAKE_MS, add(this.position, scale(this.heading, 1_000)));
+  }
+
+  private impulse(points: Vec3[]): void {
+    this.follow("impulse", points, (total) => Math.ceil(impulseTiming(total).seconds * 1000));
+  }
+
+  private drift(mode: "brake" | "spoolFtl" | "spoolWarp", durationMs: number, lookAt: Vec3): void {
+    const heading = normalize(sub(lookAt, this.position));
+    const leg: DriftLeg = {
+      mode,
+      systemId: this.system.id,
+      from: this.position,
+      velocity: this.velocity,
+      heading,
+      throttle: 0,
+      departAt: this.time,
+      arriveAt: this.time + durationMs,
+    };
+    this.push(leg, drift(leg, leg.arriveAt).position, heading);
+  }
+
+  private follow(mode: PathLeg["mode"], points: Vec3[], durationMs: (total: number) => number): void {
+    const path = [this.position, ...points];
+    const arriveAt = this.time + durationMs(pathLength(path));
+    const heading = normalize(sub(path.at(-1)!, path.at(-2)!));
+    this.push({ mode, systemId: this.system.id, path, departAt: this.time, arriveAt }, path.at(-1)!, heading);
+  }
+
+  private push(leg: Leg, position: Vec3, heading: Vec3): void {
+    this.legs.push(leg);
+    this.position = position;
+    this.heading = heading;
+    this.velocity = { x: 0, y: 0, z: 0 };
+    this.time = leg.arriveAt;
+  }
+}
+
+function gateOf(station: Station): Vec3 {
+  return fromStation(station, { x: 0, y: 0, z: GATE_DISTANCE });
+}
+
+/** The station whose structure a ship could touch at this position. */
+function stationAround(system: StarSystem, position: Vec3): Station | undefined {
+  return system.places.find(
+    (place): place is Station => place.kind === "station" && distance(place.position, position) < STATION_CLEARANCE,
+  );
+}
+
+/** In the docking bay or in the free corridor in front of it. */
+function isInBay(station: Station, position: Vec3): boolean {
+  const { x, y, z } = toStation(station, position);
+  return Math.abs(x) <= BAY.halfWidth && Math.abs(y) <= BAY.halfHeight && z >= BAY.back;
+}
+
+/** From the corridor to a berth. Ships only leave the centre line close to their berth. */
+function dockingPath(station: Station, berth: Vec3): Vec3[] {
+  return [centreLine(station, berth), berth];
+}
+
+function exitPath(station: Station, position: Vec3): Vec3[] {
+  if (isInBay(station, position)) return [centreLine(station, position), gateOf(station)];
+  return [add(station.position, scale(normalize(sub(position, station.position)), GATE_DISTANCE))];
+}
+
+/** The point on the way in where ships turn off to this position. */
+function centreLine(station: Station, position: Vec3): Vec3 {
+  const { z } = toStation(station, position);
+  return fromStation(station, { x: 0, y: 0, z: Math.min(z + 150, GATE_DISTANCE) });
+}
+
+function clearanceOf(place: Place): number {
+  switch (place.kind) {
+    case "station":
+      return STATION_CLEARANCE;
+    case "star":
+      return place.radius * 2;
+    case "planet":
+      return place.radius * 1.15;
+    case "asteroids":
+      return 0;
+  }
+}
+
+/** Points that lead from `from` to `to` around everything solid. Excludes `from`. */
+function route(system: StarSystem, from: Vec3, to: Vec3, depth = 0): Vec3[] {
+  let detour: Vec3 | undefined;
+  let nearest = Infinity;
+  for (const place of system.places) {
+    const via = detourAround(place.position, clearanceOf(place), from, to);
+    const away = distance(from, place.position);
+    if (via && away < nearest) {
+      detour = via;
+      nearest = away;
+    }
+  }
+  if (!detour || depth >= 4) return [to];
+  return [...route(system, from, detour, depth + 1), ...route(system, detour, to, depth + 1)];
+}
+
+/** Where the tangents from both ends to a sphere meet, or undefined if the straight line is clear. */
+function detourAround(center: Vec3, clearance: number, from: Vec3, to: Vec3): Vec3 | undefined {
+  const a = sub(from, center);
+  const b = sub(to, center);
+  if (length(a) <= clearance || length(b) <= clearance) return undefined;
+
+  const line = sub(b, a);
+  const t = Math.min(1, Math.max(0, -dot(a, line) / dot(line, line)));
+  if (!(length(add(a, scale(line, t))) < clearance)) return undefined;
+
+  // Slightly outside, so that the tangents themselves count as clear.
+  const radius = clearance * 1.02;
+  const u = normalize(a);
+  let side = sub(b, scale(u, dot(b, u)));
+  // Exactly opposite: any side will do.
+  if (length(side) < length(b) * 1e-9) side = Math.abs(u.y) < 0.9 ? { x: -u.z, y: 0, z: u.x } : { x: 1, y: 0, z: 0 };
+  const v = normalize(side);
+
+  const angle = Math.acos(Math.min(1, Math.max(-1, dot(u, normalize(b)))));
+  const fromTangent = Math.acos(Math.min(0.99, radius / length(a)));
+  const toTangent = Math.acos(Math.min(0.99, radius / length(b)));
+  const half = Math.max(0, angle - fromTangent - toTangent) / 2;
+  const turn = fromTangent + half;
+  const size = radius / Math.cos(half);
+  return add(center, add(scale(u, Math.cos(turn) * size), scale(v, Math.sin(turn) * size)));
+}

@@ -22,7 +22,36 @@ canvas {
   font-size: 13px;
 }
 
-.label-layer {
+.icon {
+  display: block;
+  width: 10px;
+  height: 10px;
+  background: currentColor;
+}
+
+.icon-planet,
+.icon-star {
+  border-radius: 50%;
+}
+
+.icon-star {
+  box-shadow: 0 0 8px 2px currentColor;
+}
+
+.icon-station {
+  background: none;
+  border: 2px solid currentColor;
+}
+
+.icon-asteroids {
+  clip-path: polygon(30% 0, 90% 15%, 100% 65%, 60% 100%, 10% 85%, 0 35%);
+}
+
+.icon-ship {
+  clip-path: polygon(50% 0, 100% 100%, 50% 72%, 0 100%);
+}
+
+.markers {
   position: fixed;
   inset: 0;
   z-index: 1;
@@ -30,17 +59,49 @@ canvas {
   pointer-events: none;
 }
 
-.label {
-  pointer-events: none;
-  white-space: nowrap;
-  font-size: 12px;
-  color: #b9d2ff;
+/* The scene moves markers with a transform from the top left corner, and shows them. */
+.marker {
+  visibility: hidden;
+  position: absolute;
+  top: -22px;
+  left: -22px;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  border: 0;
+  background: none;
+  color: #a9c4ee;
   text-shadow: 0 0 4px #000;
+  pointer-events: auto;
 }
 
-.label-destination {
-  color: #e8edf7;
-  font-weight: 600;
+.marker:hover:not(:disabled) {
+  background: none;
+  color: #fff;
+}
+
+.marker[aria-pressed="true"] {
+  color: #ffb454;
+}
+
+.marker-text {
+  position: absolute;
+  top: 32px;
+  display: grid;
+  justify-items: center;
+  white-space: nowrap;
+  font-size: 12px;
+  line-height: 1.25;
+}
+
+.marker-text .muted {
+  font-size: 11px;
+}
+
+.marker-crowded:not(:hover, :focus-visible, [aria-pressed="true"]) .marker-text {
+  display: none;
 }
 
 /* The HUD covers the scene but only its panels take input. */
@@ -65,9 +126,84 @@ canvas {
   padding: 10px 12px;
 }
 
-.pilots {
-  align-self: flex-start;
-  max-width: min(320px, 100%);
+.hud-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.hud-bottom {
+  display: grid;
+  gap: 8px;
+  width: min(560px, 100%);
+  align-self: center;
+}
+
+.menu {
+  pointer-events: auto;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.settings {
+  width: min(520px, 100%);
+  max-height: 100%;
+  overflow-y: auto;
+  text-align: left;
+  outline: none;
+}
+
+.settings header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.settings h2 {
+  margin: 8px 0 0;
+  font-size: 15px;
+}
+
+.settings p {
+  margin: 4px 0 8px;
+  min-height: 1.4em;
+}
+
+.bindings {
+  display: grid;
+  gap: 4px;
+}
+
+.binding {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) repeat(2, minmax(0, 116px));
+  align-items: center;
+  gap: 8px;
+}
+
+.binding-slot {
+  position: relative;
+  display: grid;
+}
+
+.binding-slot > button:first-child {
+  padding: 6px 30px 6px 10px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.binding-slot .binding-clear {
+  position: absolute;
+  inset: 0 0 0 auto;
+  width: 30px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: #9aa7bd;
 }
 
 .pilots [role="status"] {
@@ -80,14 +216,17 @@ canvas {
   padding: 0;
 }
 
-.navigation {
-  width: min(760px, 100%);
-  align-self: center;
+.pilots li button {
+  padding: 0;
+  border: 0;
+  background: none;
+  text-align: left;
 }
 
 .trip {
   display: flex;
   justify-content: space-between;
+  gap: 12px;
 }
 
 progress {
@@ -96,11 +235,176 @@ progress {
   accent-color: #ffb454;
 }
 
-.destinations {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+.spool {
+  height: 12px;
+  accent-color: #6fd3ff;
+}
+
+.actions {
+  display: flex;
   gap: 8px;
   margin-top: 6px;
+}
+
+.actions button {
+  flex: 1;
+}
+
+.target {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.target-text {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+}
+
+.helm {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+}
+
+.helm-keys {
+  margin: 0;
+  text-shadow: 0 0 4px #000;
+}
+
+@media (pointer: coarse) {
+  .helm-keys {
+    display: none;
+  }
+}
+
+.stick {
+  pointer-events: auto;
+  touch-action: none;
+  width: 132px;
+  height: 132px;
+  display: grid;
+  place-items: center;
+  border: 1px solid #34435f;
+  border-radius: 50%;
+  background: rgb(14 19 33 / 55%);
+}
+
+.knob {
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  background: #ffb454;
+  opacity: 0.85;
+}
+
+.throttle {
+  pointer-events: auto;
+  display: grid;
+  justify-items: center;
+  gap: 4px;
+  width: 56px;
+  text-shadow: 0 0 4px #000;
+}
+
+.throttle input {
+  writing-mode: vertical-lr;
+  direction: rtl;
+  width: 44px;
+  height: 120px;
+  margin: 0;
+  accent-color: #ffb454;
+  touch-action: none;
+}
+
+.map {
+  position: fixed;
+  inset: 0;
+  z-index: 15;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  outline: none;
+  padding: max(12px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right))
+    max(12px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
+  background: rgb(5 8 18 / 94%);
+}
+
+.map header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+}
+
+.tabs {
+  display: flex;
+  gap: 4px;
+}
+
+/* Fits a square into whatever space is left. */
+.chart-area {
+  flex: 1;
+  min-height: 0;
+  container-type: size;
+  display: grid;
+  place-items: center;
+}
+
+.chart {
+  position: relative;
+  width: min(100cqw, 100cqh);
+  height: min(100cqw, 100cqh);
+}
+
+.chart svg {
+  width: 100%;
+  height: 100%;
+  fill: none;
+  stroke: #25314d;
+  stroke-width: 0.25;
+}
+
+.chart-item {
+  position: absolute;
+  width: 44px;
+  height: 44px;
+  margin: -22px;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  border: 1px solid transparent;
+  border-radius: 50%;
+  background: none;
+}
+
+.chart-item.here {
+  color: #ffb454;
+}
+
+button.chart-item.here {
+  border: 1px dashed #ffb454;
+}
+
+.chart-name {
+  position: absolute;
+  top: 30px;
+  white-space: nowrap;
+  font-size: 12px;
+  color: #e8edf7;
+  text-shadow: 0 0 4px #000;
+}
+
+.chart-name .muted {
+  font-size: inherit;
+}
+
+/* Keeps its height when empty, so that the chart does not move. */
+.map-target {
+  min-height: 66px;
+  width: min(560px, 100%);
+  align-self: center;
 }
 
 button {
@@ -112,12 +416,6 @@ button {
   color: inherit;
   font: inherit;
   cursor: pointer;
-}
-
-.destinations button {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
 }
 
 button:hover:not(:disabled) {
@@ -136,11 +434,21 @@ button[aria-pressed="true"] {
   border-color: #ffb454;
 }
 
+.primary:not(:disabled) {
+  background: #8a5210;
+  border-color: #ffb454;
+}
+
+.primary:hover:not(:disabled) {
+  background: #a1621a;
+}
+
 .overlay {
   position: fixed;
   inset: 0;
   z-index: 20;
   display: grid;
+  grid-template: minmax(0, auto) / minmax(0, auto);
   place-content: center;
   justify-items: center;
   padding: 24px;
