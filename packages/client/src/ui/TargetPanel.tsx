@@ -15,6 +15,7 @@ import {
   planMining,
   sampleFlight,
   startMining,
+  statsOf,
 } from "@idle/shared";
 import { orders } from "../net/connection";
 import { type Ship, useGame } from "../net/store";
@@ -49,6 +50,7 @@ interface Situation {
 function targetOf({ kind, id }: Selection, { own, assets, ships, now }: Situation): Target | null {
   const here = sampleFlight(own.flight, now);
   const system = findSystem(here.systemId)!;
+  const drive = statsOf(assets.fitting);
   const trip = (plan: Flight | null) => ({
     action: plan ? actionOf(plan) : reasonOf(own.flight, id, now),
     arriveAt: plan && plan.legs.at(-1)!.arriveAt,
@@ -58,7 +60,7 @@ function targetOf({ kind, id }: Selection, { own, assets, ships, now }: Situatio
     const rock = findRock(id);
     if (!rock) return null;
     const { name, price } = MINERALS[rock.mineral];
-    const plan = planMining(own.flight, rock, now);
+    const plan = planMining(own.flight, rock, now, drive);
     const possible = plan && startMining(assets, rock, plan.startAt, now);
     const away = rock.systemId === system.id ? ` · ${formatDistance(distance(here.position, rock.position))}` : "";
     let action = plan?.flight === own.flight ? "Mine" : "Approach and mine";
@@ -87,13 +89,13 @@ function targetOf({ kind, id }: Selection, { own, assets, ships, now }: Situatio
     return {
       name: ship.name,
       details: `${describeShip(ship, now)} · ${away}`,
-      ...trip(planApproach(own.flight, own.id, ship.flight, now)),
+      ...trip(planApproach(own.flight, own.id, ship.flight, now, drive)),
       order: () => orders.approach(id),
     };
   }
 
   const place = findPlace(id)!;
-  const common = { ...trip(planCourse(own.flight, own.id, place, now)), order: () => orders.setCourse(id) };
+  const common = { ...trip(planCourse(own.flight, own.id, place, now, drive)), order: () => orders.setCourse(id) };
   if (place.systemId !== system.id) {
     const target = findSystem(place.systemId)!;
     const lightYears = distance(system.galaxyPosition, target.galaxyPosition).toFixed(1);

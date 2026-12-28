@@ -186,11 +186,38 @@ test("a pilot mines an asteroid, finds the ore aboard after a reload, and sells 
   await map.getByRole("button", { name: "Engage FTL drive" }).click();
   await expect(trip).toHaveText("Docked at Haven Station", { timeout: 90_000 });
   await expect(page.getByTestId("credits")).toHaveText("0 cr");
+
+  const station = page.getByRole("dialog", { name: "Station" });
+  await page.getByRole("button", { name: "Station", exact: true }).click();
+  await expect(station.getByRole("button", { name: /^Buy factory/ })).toBeDisabled();
+  await station.getByRole("button", { name: "Store all cargo" }).click();
+  const stored = station.getByRole("row", { name: new RegExp(`^${mineral} [1-9]`) });
+  await expect(stored).toBeVisible();
+  await stored.getByRole("button", { name: "Load" }).click();
+  await expect(station.getByRole("row", { name: new RegExp(`^${mineral} 0 [1-9]`) })).toBeVisible();
+  await page.getByRole("button", { name: "Close station" }).click();
+
   await page.getByRole("button", { name: "Sell" }).click();
   await page.getByRole("button", { name: /^Sell for [1-9]/ }).click();
   await expect(page.getByTestId("credits")).toHaveText(/^[1-9]/);
   await expect(page.getByText("The hold is empty.")).toBeVisible();
 
+  expect(errors).toEqual([]);
+  await context.close();
+});
+
+test("a pilot looks at the ship's modules, and keys do not steer meanwhile", async ({ browser }) => {
+  test.slow();
+  const { context, page, errors } = await launchPilot(browser);
+  const ship = page.getByRole("dialog", { name: "Ship" });
+  await page.getByRole("button", { name: "Ship", exact: true }).click();
+  await expect(ship.getByTestId("ship-grid")).toBeVisible();
+  await expect(ship.getByRole("region", { name: "Performance" })).toContainText("400 m/s");
+  await expect(ship.getByRole("region", { name: "Stored modules" })).toContainText("There are no modules here");
+  await page.keyboard.press("m");
+  await expect(page.getByRole("dialog", { name: "Map" })).toBeHidden();
+  await page.keyboard.press("Escape");
+  await expect(ship).toBeHidden();
   expect(errors).toEqual([]);
   await context.close();
 });

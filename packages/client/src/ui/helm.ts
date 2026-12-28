@@ -1,4 +1,4 @@
-import { dockedAt, type HelmOrder, IMPULSE_SPEED, isDriveEngaged, length, type Vec3 } from "@idle/shared";
+import { dockedAt, type HelmOrder, isDriveEngaged, length, statsOf, type Vec3 } from "@idle/shared";
 import { orders } from "../net/connection";
 import { serverNow, type Ship, useGame } from "../net/store";
 import { frame } from "../scene/frame";
@@ -32,10 +32,10 @@ export function canSteer(ship: Ship, now: number): boolean {
 }
 
 export function takeHelm(): void {
-  const { ships, playerId, status } = useGame.getState();
+  const { ships, playerId, status, assets } = useGame.getState();
   const ship = playerId ? ships[playerId] : undefined;
   if (useUi.getState().helm || !ship || status !== "online" || !canSteer(ship, serverNow())) return;
-  const throttle = Math.min(1, length(frame.own.velocity) / IMPULSE_SPEED);
+  const throttle = Math.min(1, length(frame.own.velocity) / statsOf(assets.fitting).speed);
   useUi.setState({ helm: true, throttle, selection: null });
 }
 
@@ -104,14 +104,15 @@ export function listenToKeys(): () => void {
   const { signal } = controller;
   const down = (event: KeyboardEvent) => {
     if (event.ctrlKey || event.metaKey || event.altKey) return;
-    const { open, helm } = useUi.getState();
+    const { open, helm, factory } = useUi.getState();
     if (event.code === "Escape") {
-      useUi.setState(open ? { open: null } : { selection: null });
+      useUi.setState(factory ? { factory: null } : open ? { open: null } : { selection: null });
       return;
     }
     const action = actionOfKey(event.code);
-    if (!action || open === "settings" || (open === "map" && action !== "map")) return;
+    if (!action || factory || open === "settings" || open === "ship" || (open === "map" && action !== "map")) return;
     // The throttle slider handles arrow keys itself, and other fields need all keys.
+    if (event.target instanceof HTMLSelectElement) return;
     if (event.target instanceof HTMLInputElement && (event.target.type !== "range" || event.code.startsWith("Arrow"))) {
       return;
     }

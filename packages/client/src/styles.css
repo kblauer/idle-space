@@ -47,6 +47,14 @@ canvas {
   clip-path: polygon(30% 0, 90% 15%, 100% 65%, 60% 100%, 10% 85%, 0 35%);
 }
 
+.icon-component {
+  border-radius: 3px;
+}
+
+.icon-module {
+  clip-path: polygon(0 0, 60% 0, 60% 40%, 100% 40%, 100% 100%, 0 100%);
+}
+
 .icon-ship {
   clip-path: polygon(50% 0, 100% 100%, 50% 72%, 0 100%);
 }
@@ -294,7 +302,7 @@ canvas {
   width: 100%;
 }
 
-.mineral,
+.item,
 .sell-choice {
   display: inline-flex;
   align-items: center;
@@ -651,8 +659,349 @@ button[aria-pressed="true"] {
   background: rgb(5 7 15 / 85%);
 }
 
+/* The station window. */
+select {
+  min-height: 44px;
+  max-width: 100%;
+  padding: 6px 8px;
+  border: 1px solid #34435f;
+  border-radius: 8px;
+  background: #0b1020;
+  color: inherit;
+  font: inherit;
+  font-size: 16px;
+}
+
+.station-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  margin: 6px 0;
+}
+
+.wide {
+  width: 100%;
+  margin-top: 4px;
+}
+
+.rate {
+  display: block;
+  font-size: 12px;
+}
+
+.storage-actions {
+  white-space: nowrap;
+}
+
+.storage-actions button {
+  margin-left: 3px;
+  padding: 6px;
+  font-size: 13px;
+}
+
+.storage-actions button:disabled,
+.actions button:disabled,
+.wide:disabled {
+  opacity: 0.4;
+}
+
+/* The factory editor. */
+.tools {
+  display: flex;
+  flex-wrap: wrap;
+  flex: none;
+  gap: 4px;
+}
+
+.tools button {
+  white-space: nowrap;
+}
+
+.floor-area {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  display: flex;
+}
+
+.floor {
+  /* Fills the area, but squares stay large enough to touch. */
+  flex: none;
+  margin: auto;
+  width: max(600px, min(100%, 140vh * 0.7));
+  background: #0b1020;
+  border-radius: 6px;
+  user-select: none;
+  cursor: pointer;
+}
+
+.floor-drawing {
+  touch-action: none;
+  cursor: crosshair;
+}
+
+.floor-line {
+  fill: none;
+  stroke: #1b2438;
+  stroke-width: 0.04;
+}
+
+.floor-edge {
+  fill: none;
+  stroke: rgb(255 180 84 / 22%);
+  stroke-width: 1;
+}
+
+.floor-outline,
+.floor-selected {
+  fill: none;
+  stroke: #ffb454;
+  stroke-width: 0.08;
+}
+
+.floor-ghost {
+  opacity: 0.6;
+  pointer-events: none;
+}
+
+.floor-ghost-blocked .floor-outline {
+  stroke: #ff5a5a;
+}
+
+.conveyor {
+  fill: none;
+  stroke: #8fa3c4;
+  stroke-width: 0.08;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.conveyor rect {
+  fill: #1c2740;
+  stroke: none;
+}
+
+.conveyor-import rect,
+.conveyor-export rect {
+  fill: #4a3410;
+}
+
+.conveyor-idle {
+  stroke: #56657f;
+}
+
+.moving-item {
+  animation: move-item 0.8s linear infinite;
+}
+
+@keyframes move-item {
+  to {
+    transform: translate(var(--step-x), var(--step-y));
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .moving-item {
+    animation: none;
+  }
+}
+
+.machine > rect:first-child {
+  fill: #131b2e;
+  stroke-width: 0.1;
+}
+
+.machine text {
+  fill: #e8edf7;
+  text-anchor: middle;
+}
+
+.activity {
+  fill: #26314a;
+}
+
+.activity-part {
+  fill: #ffb454;
+}
+
+.activity-full {
+  fill: #58d68d;
+}
+
+.factory-bottom {
+  flex: none;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  max-height: 40%;
+  overflow-y: auto;
+}
+
+.factory-bottom p {
+  margin: 4px 0 0;
+}
+
+.inspector,
+.recipe,
+.production {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+}
+
+/* The ship's modules. */
+.ship-columns {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  justify-content: center;
+  gap: 16px;
+}
+
+.ship-grid {
+  flex: 0 1 auto;
+  min-width: 0;
+  height: 100%;
+  touch-action: manipulation;
+  user-select: none;
+  cursor: pointer;
+}
+
+.ship-side {
+  flex: 0 0 min(360px, 45%);
+  display: grid;
+  align-content: start;
+  gap: 8px;
+  overflow-y: auto;
+}
+
+.ship-side :is(p, h2) {
+  margin: 4px 0;
+}
+
+.ship-side h2 {
+  font-size: 15px;
+}
+
+.ship-outline {
+  fill: #121a2c;
+  stroke: #56657f;
+  stroke-width: 0.12;
+  stroke-linejoin: round;
+}
+
+.hull-square {
+  fill: #1f2a42;
+}
+
+.hardpoint {
+  fill: #4a2630;
+}
+
+.bay {
+  fill: #163b52;
+}
+
+.hull-free {
+  stroke: #ffb454;
+  stroke-width: 0.08;
+}
+
+.module {
+  pointer-events: none;
+}
+
+.module-selected {
+  filter: brightness(1.35) drop-shadow(0 0 0.15px #fff);
+}
+
+.stats {
+  margin: 0;
+  display: grid;
+  gap: 2px;
+}
+
+.stats div {
+  display: flex;
+  justify-content: space-between;
+}
+
+.stats dt {
+  color: #9aa7bd;
+}
+
+.stats dd {
+  margin: 0;
+}
+
+.modules {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 4px;
+}
+
+.modules button {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  text-align: left;
+}
+
+.modules .muted {
+  display: block;
+}
+
+.shape-icon {
+  flex: none;
+  width: 40px;
+  height: 40px;
+}
+
+/* More menu items than fit on a phone in landscape. The hints would be cut off. */
+@media (max-height: 560px) {
+  .menu {
+    overflow-y: auto;
+  }
+
+  .menu-hint {
+    display: none;
+  }
+}
+
 /* Windows need the whole width of a phone, so they cover the menu. */
 @media (max-width: 600px) {
+  .tools {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+  }
+
+  .factory-bottom {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .ship-columns {
+    flex-direction: column;
+    justify-content: start;
+    overflow-y: auto;
+  }
+
+  .ship-grid {
+    flex: none;
+    width: 100%;
+    height: auto;
+    max-height: 60vh;
+  }
+
+  .ship-side {
+    flex: none;
+    overflow-y: visible;
+  }
+
   .window {
     position: fixed;
     z-index: 2;

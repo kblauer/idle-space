@@ -1,13 +1,7 @@
 import { type Rock, findRock } from "./asteroids";
-import { MINERAL_IDS, type MineralId, MINERALS } from "./minerals";
-
-/** How many units the starter ship can carry. */
-export const HOLD_SIZE = 100;
-/** Each cycle adds one unit to the hold. */
-export const MINING_CYCLE_MS = 6_000;
-
-/** Units per mineral. Minerals that are not aboard are missing. */
-export type Cargo = Partial<Record<MineralId, number>>;
+import { type FittedModule, MINING_CYCLE_MS, statsOf } from "./fitting";
+import { type Cargo, takeCargo, unitsIn, valueOf } from "./items";
+import type { Holdings } from "./station";
 
 /** Like a flight, a pure function of time: it goes on while the pilot is offline. All times are server epoch ms. */
 export interface MiningJob {
@@ -16,6 +10,8 @@ export interface MiningJob {
   startAt: number;
   /** When the hold is full. */
   endAt: number;
+  /** Missing in jobs from before ships could be upgraded. */
+  cycleMs?: number;
 }
 
 /** What a pilot owns. Only the pilot gets to see it. */
@@ -24,19 +20,17 @@ export interface Assets {
   /** Without what the current job has mined. See `cargoAt`. */
   cargo: Cargo;
   mining: MiningJob | null;
+  /** The modules in the ship. */
+  fitting: readonly FittedModule[];
+  /** By station id. Stations where the pilot owns nothing are missing. */
+  stations: Readonly<Record<string, Holdings>>;
 }
 
-export function unitsIn(cargo: Cargo): number {
-  return MINERAL_IDS.reduce((sum, id) => sum + (cargo[id] ?? 0), 0);
-}
+export const NO_ASSETS: Assets = { credits: 0, cargo: {}, mining: null, fitting: [], stations: {} };
 
-/** The value of all of it at a station. */
-export function valueOf(cargo: Cargo): number {
-  return MINERAL_IDS.reduce((sum, id) => sum + (cargo[id] ?? 0) * MINERALS[id].price, 0);
-}
-
-export function minedUnits({ startAt, endAt }: MiningJob, now: number): number {
-  return Math.max(0, Math.floor((Math.min(now, endAt) - startAt) / MINING_CYCLE_MS));
+/** With a fraction for the cycle that has begun. */
+export function miningCycles({ startAt, endAt, cycleMs = MINING_CYCLE_MS }: MiningJob, now: number): number {
+  return Math.max(0, (Math.min(now, endAt) - startAt) / cycleMs);
 }
 
 export function isMining(job: MiningJob | null, now: number): job is MiningJob {
@@ -45,7 +39,7 @@ export function isMining(job: MiningJob | null, now: number): job is MiningJob {
 
 /** What is in the hold now. */
 export function cargoAt({ cargo, mining }: Assets, now: number): Cargo {
-  const units = mining ? minedUnits(mining, now) : 0;
+  const units = mining ? Math.floor(miningCycles(mining, now)) : 0;
   const mineral = findRock(mining?.rockId)?.mineral;
   return units > 0 && mineral ? { ...cargo, [mineral]: (cargo[mineral] ?? 0) + units } : cargo;
 }
@@ -60,32 +54,15 @@ export function startMining(assets: Assets, rock: Rock, startAt: number, now: nu
   const { mining } = assets;
   if (mining?.rockId === rock.id && now < mining.endAt) return null;
   const stopped = stopMining(assets, now);
-  const space = HOLD_SIZE - unitsIn(stopped.cargo);
+  const { hold, miningCycleMs: cycleMs } = statsOf(assets.fitting);
+  const space = hold - unitsIn(stopped.cargo);
   if (space <= 0) return null;
-  return { ...stopped, mining: { rockId: rock.id, startAt, endAt: startAt + space * MINING_CYCLE_MS } };
+  return { ...stopped, mining: { rockId: rock.id, startAt, endAt: startAt + space * cycleMs, cycleMs } };
 }
 
 /** Null when the hold does not contain all of it. */
 export function sellCargo(assets: Assets, sold: Cargo, now: number): Assets | null {
   const stopped = stopMining(assets, now);
-  const cargo: Cargo = {};
-  for (const id of MINERAL_IDS) {
-    const left = (stopped.cargo[id] ?? 0) - (sold[id] ?? 0);
-    if (left < 0) return null;
-    if (left > 0) cargo[id] = left;
-  }
-  return { credits: stopped.credits + valueOf(sold), cargo, mining: null };
-}
-
-/** Returns what to sell, or undefined for anything malformed or empty. */
-export function parseCargo(value: unknown): Cargo | undefined {
-  if (typeof value !== "object" || value === null) return undefined;
-  const cargo: Cargo = {};
-  for (const id of MINERAL_IDS) {
-    const units = (value as Record<string, unknown>)[id];
-    if (units === undefined || units === 0) continue;
-    if (!Number.isSafeInteger(units) || (units as number) < 0) return undefined;
-    cargo[id] = units as number;
-  }
-  return unitsIn(cargo) > 0 ? cargo : undefined;
+  const cargo = takeCargo(stopped.cargo, sold);
+  return cargo && { ...stopped, credits: stopped.credits + valueOf(sold), cargo };
 }

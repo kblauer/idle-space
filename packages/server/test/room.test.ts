@@ -7,10 +7,13 @@ import {
   findPlace,
   type Flight,
   GALAXY_ROOM,
+  ITEMS,
   MINERALS,
   MINING_CYCLE_MS,
   MSG,
+  NO_ASSETS,
   parkedAt,
+  type Part,
   type Place,
   type Rock,
   rocksOf,
@@ -62,7 +65,7 @@ async function newPilot(progress?: Partial<PlayerProgress>): Promise<string> {
   expect((await chooseName(cookie, `Tester ${++pilotCount}`)).status).toBe(200);
   const { id } = (await create.mock.results[0]!.value)!;
   create.mockRestore();
-  if (progress) await store.save(id, { flight: null, credits: 0, cargo: {}, mining: null, revision: 1, ...progress });
+  if (progress) await store.save(id, { ...NO_ASSETS, flight: null, revision: 1, ...progress });
   return cookie;
 }
 
@@ -210,7 +213,7 @@ it("flies to a rock that is out of range, and mines after the arrival", async ()
     expect(JSON.parse(pilot.room.state.ships.get(pilot.playerId).mining)).toEqual(pilot.assets.mining);
   });
   pilot.room.send(MSG.stop);
-  await vi.waitFor(() => expect(pilot.assets).toEqual({ credits: 0, cargo: {}, mining: null }));
+  await vi.waitFor(() => expect(pilot.assets).toEqual(NO_ASSETS));
   await pilot.room.leave();
 });
 
@@ -222,7 +225,7 @@ it("goes on mining while the pilot is offline, and keeps the ore when they fly a
   const pilot = await join(cookie);
   expect(pilot.assets.mining).toEqual(mining);
   pilot.room.send(MSG.setCourse, "haven");
-  await vi.waitFor(() => expect(pilot.assets).toEqual({ credits: 0, cargo: { [rock.mineral]: 20 }, mining: null }));
+  await vi.waitFor(() => expect(pilot.assets).toEqual({ ...NO_ASSETS, cargo: { [rock.mineral]: 20 } }));
   await pilot.room.leave();
 
   const again = await join(cookie);
@@ -255,12 +258,82 @@ it("sells ore at stations only, and never more than there is", async () => {
   docked.room.send(MSG.sell, { ferrite: 4 });
   docked.room.send(MSG.sell, { ferrite: 7 });
   await docked.room.request(MSG.time);
-  const expected = { credits: 4 * MINERALS.ferrite.price, cargo: { ferrite: 6, iridium: 1 }, mining: null };
+  const expected = { ...NO_ASSETS, credits: 4 * MINERALS.ferrite.price, cargo: { ferrite: 6, iridium: 1 } };
   await vi.waitFor(() => expect(docked.assets).toEqual(expected));
   await docked.room.leave();
 
   const again = await join(cookie);
   expect(again.assets).toEqual(expected);
+  await again.room.leave();
+});
+
+/** Ferrite to steel. */
+const steelMill: Part[] = [
+  { kind: "import", x: 0, y: 0, direction: 0, item: "ferrite" },
+  { kind: "smelter", x: 1, y: 0, direction: 3, item: "steel" },
+  { kind: "belt", x: 3, y: 0, direction: 0, item: null },
+];
+
+it("buys, designs and supplies a factory, which works while the pilot is offline", async () => {
+  const cookie = await newPilot({ credits: 5_000, cargo: { ferrite: 50 } });
+  const pilot = await join(cookie);
+  pilot.room.send(MSG.design, { factory: 0, layout: steelMill }); // There is no factory yet.
+  pilot.room.send(MSG.buyFactory);
+  pilot.room.send(MSG.store, { ferrite: 51 });
+  pilot.room.send(MSG.store, { ferrite: 50 });
+  await vi.waitFor(() => expect(pilot.assets.stations.haven?.storage).toEqual({ ferrite: 50 }));
+  expect(pilot.assets).toMatchObject({ credits: 4_000, cargo: {} });
+
+  // A floor that is full of parts must still fit into one message.
+  const layout: Part[] = Array.from({ length: 280 }, (_, i) => {
+    const edge = i % 20 === 0 || i % 20 === 19 || i < 20 || i >= 260;
+    const item = edge ? "titaniumPlate" : null;
+    return { kind: edge ? "import" : "splitter", x: i % 20, y: Math.floor(i / 20), direction: 3, item };
+  });
+  await new Promise((resolve) => setTimeout(resolve, 600));
+  pilot.room.send(MSG.design, { factory: 0, layout });
+  await vi.waitFor(() => expect(pilot.assets.stations.haven!.factories[0]!.layout).toEqual(layout));
+  await pilot.room.leave();
+});
+
+it("credits what factories made while the pilot was away", async () => {
+  const layout: Part[] = [
+    { kind: "import", x: 0, y: 1, direction: 0, item: "ferrite" },
+    { kind: "smelter", x: 1, y: 1, direction: 3, item: "steel" },
+    { kind: "export", x: 1, y: 0, direction: 0, item: null },
+  ];
+  const stations = { haven: { storage: { ferrite: 24 }, factories: [{ layout }], since: Date.now() - 3_600_000 } };
+  const pilot = await join(await newPilot({ stations }));
+  pilot.room.send(MSG.load, { steel: 13 });
+  pilot.room.send(MSG.load, { steel: 10 });
+  pilot.room.send(MSG.sellStored, { steel: 2 });
+  await vi.waitFor(() => expect(pilot.assets.credits).toBe(2 * ITEMS.steel.price));
+  expect(pilot.assets.cargo).toEqual({ steel: 10 });
+  expect(pilot.assets.stations.haven!.storage).toEqual({});
+  await pilot.room.leave();
+});
+
+it("fits modules from the storage, which make the ship better", async () => {
+  const module = { module: "fusionDrive", x: 3, y: 12, turns: 0 } as const;
+  const stations = { haven: { storage: { fusionDrive: 1 }, factories: [], since: 0 } };
+  const cookie = await newPilot({ stations });
+  const pilot = await join(cookie);
+  pilot.room.send(MSG.refit, [{ ...module, y: 5 }]);
+  pilot.room.send(MSG.refit, [module, { ...module, x: 7 }]);
+  pilot.room.send(MSG.refit, [module]);
+  await vi.waitFor(() => expect(pilot.assets.fitting).toEqual([module]));
+  expect(pilot.assets.stations.haven!.storage).toEqual({});
+  pilot.room.send(MSG.undock);
+  await vi.waitFor(() =>
+    expect(flightOf(pilot.room, pilot.playerId).legs[0]).toMatchObject({ engine: { speed: 520, acceleration: 56 } }),
+  );
+  // Away from the station nothing can be changed.
+  pilot.room.send(MSG.refit, []);
+  pilot.room.send(MSG.buyFactory);
+  await pilot.room.request(MSG.time);
+  await pilot.room.leave();
+  const again = await join(cookie);
+  expect(again.assets.fitting).toEqual([module]);
   await again.room.leave();
 });
 

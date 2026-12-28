@@ -1,4 +1,5 @@
 import { type Rock, rockReach, rocksOf } from "./asteroids";
+import { BASE_DRIVE, type Drive } from "./fitting";
 import {
   BAY,
   findPlace,
@@ -15,9 +16,6 @@ import {
 } from "./universe";
 import { add, distance, dot, length, normalize, scale, sub, type Vec3 } from "./vec";
 
-/** Top speed under normal engines, in metres per second. */
-export const IMPULSE_SPEED = 400;
-const IMPULSE_ACCELERATION = 40;
 /** Places closer than this are reached with normal engines, everything else in the system with the FTL drive. */
 export const IMPULSE_RANGE = 50_000;
 const FTL_SPOOL_MS = 5_000;
@@ -46,7 +44,11 @@ export interface PathLeg {
   path: Vec3[];
   departAt: number;
   arriveAt: number;
+  /** The engines at the departure. Like `DriftLeg.speed`, missing in flights from before ships could be upgraded. */
+  engine?: Engine;
 }
+
+type Engine = Pick<Drive, "speed" | "acceleration">;
 
 /** Eases from the initial velocity towards `throttle` along `heading`. */
 export interface DriftLeg {
@@ -59,6 +61,8 @@ export interface DriftLeg {
   throttle: number;
   departAt: number;
   arriveAt: number;
+  /** Top speed of the ship. */
+  speed?: number;
 }
 
 export type Leg = PathLeg | DriftLeg;
@@ -128,7 +132,7 @@ export function isDriveEngaged(flight: Flight, now: number): boolean {
 function drift(leg: DriftLeg, now: number): { position: Vec3; velocity: Vec3 } {
   const end = leg.mode === "helm" ? now : Math.min(now, leg.arriveAt);
   const seconds = Math.max(0, end - leg.departAt) / 1000;
-  const target = scale(leg.heading, leg.throttle * IMPULSE_SPEED);
+  const target = scale(leg.heading, leg.throttle * (leg.speed ?? BASE_DRIVE.speed));
   const excess = sub(leg.velocity, target);
   const decay = Math.exp(-seconds / HELM_RESPONSE_S);
   return {
@@ -137,11 +141,11 @@ function drift(leg: DriftLeg, now: number): { position: Vec3; velocity: Vec3 } {
   };
 }
 
-function followPath({ mode, path, departAt, arriveAt }: PathLeg, progress: number) {
+function followPath({ mode, path, departAt, arriveAt, engine = BASE_DRIVE }: PathLeg, progress: number) {
   const total = pathLength(path);
   const seconds = (arriveAt - departAt) / 1000;
   const profile =
-    mode === "impulse" ? impulseProfile(total, progress * seconds) : driveProfile(mode, total, progress, seconds);
+    mode === "impulse" ? impulseProfile(total, progress * seconds, engine) : driveProfile(mode, total, progress, seconds);
   const speed = progress >= 1 ? 0 : profile.speed;
 
   let remaining = progress >= 1 ? Infinity : profile.distance;
@@ -168,21 +172,22 @@ interface Profile {
   speed: number;
 }
 
-function impulseTiming(total: number) {
-  const ramp = Math.min(IMPULSE_SPEED / IMPULSE_ACCELERATION, Math.sqrt(total / IMPULSE_ACCELERATION));
-  const speed = IMPULSE_ACCELERATION * ramp;
+function impulseTiming(total: number, { speed: topSpeed, acceleration }: Engine) {
+  const ramp = Math.min(topSpeed / acceleration, Math.sqrt(total / acceleration));
+  const speed = acceleration * ramp;
   return { ramp, speed, seconds: speed > 0 ? ramp + total / speed : 0 };
 }
 
 /** Accelerates, cruises and brakes. */
-function impulseProfile(total: number, elapsed: number): Profile {
-  const { ramp, speed, seconds } = impulseTiming(total);
+function impulseProfile(total: number, elapsed: number, engine: Engine): Profile {
+  const { acceleration } = engine;
+  const { ramp, speed, seconds } = impulseTiming(total, engine);
   const left = Math.max(0, seconds - elapsed);
   if (left < ramp && left < elapsed) {
-    return { distance: total - (IMPULSE_ACCELERATION * left ** 2) / 2, speed: IMPULSE_ACCELERATION * left };
+    return { distance: total - (acceleration * left ** 2) / 2, speed: acceleration * left };
   }
   if (elapsed < ramp) {
-    return { distance: (IMPULSE_ACCELERATION * elapsed ** 2) / 2, speed: IMPULSE_ACCELERATION * elapsed };
+    return { distance: (acceleration * elapsed ** 2) / 2, speed: acceleration * elapsed };
   }
   return { distance: speed * (elapsed - ramp / 2), speed };
 }
@@ -224,9 +229,15 @@ export function parkedAt(place: Place, shipId: string, now: number): Flight {
 }
 
 /** Plans the trip to a place. Null when the order has no effect, as while a drive is engaged. */
-export function planCourse(flight: Flight, shipId: string, place: Place, now: number): Flight | null {
+export function planCourse(
+  flight: Flight,
+  shipId: string,
+  place: Place,
+  now: number,
+  drive = BASE_DRIVE,
+): Flight | null {
   if (flight.destinationId === place.id || isDriveEngaged(flight, now)) return null;
-  const plan = new Planner(flight, now);
+  const plan = new Planner(flight, now, drive);
   if (place.systemId !== plan.system.id) {
     // Warp drives only lock on to stars.
     if (place.kind !== "star") return null;
@@ -238,13 +249,19 @@ export function planCourse(flight: Flight, shipId: string, place: Place, now: nu
 }
 
 /** Plans a trip to where another ship is now, or to the station it is at. */
-export function planApproach(flight: Flight, shipId: string, target: Flight, now: number): Flight | null {
+export function planApproach(
+  flight: Flight,
+  shipId: string,
+  target: Flight,
+  now: number,
+  drive = BASE_DRIVE,
+): Flight | null {
   if (isDriveEngaged(flight, now) || isDriveEngaged(target, now)) return null;
   const other = sampleFlight(target, now);
-  const plan = new Planner(flight, now);
+  const plan = new Planner(flight, now, drive);
   if (plan.system.id !== other.systemId) return null;
   const station = stationAround(plan.system, other.position);
-  if (station) return planCourse(flight, shipId, station, now);
+  if (station) return planCourse(flight, shipId, station, now, drive);
 
   const gap = sub(plan.position, other.position);
   if (length(gap) < 2 * APPROACH_GAP) return null;
@@ -261,32 +278,43 @@ export function isInMiningRange(flight: Flight, rock: Rock, now: number): boolea
  * Gets a ship ready to mine: the same flight if it already waits in range, or else a trip to the rock. Mining can
  * start at `startAt`. Null when a drive is engaged or the rock is in another system.
  */
-export function planMining(flight: Flight, rock: Rock, now: number): { flight: Flight; startAt: number } | null {
+export function planMining(
+  flight: Flight,
+  rock: Rock,
+  now: number,
+  drive = BASE_DRIVE,
+): { flight: Flight; startAt: number } | null {
   const { leg, systemId, velocity, arrived } = sampleFlight(flight, now);
   if (systemId !== rock.systemId || isDriveEngaged(flight, now)) return null;
   const waiting = arrived || (leg.mode === "helm" && leg.throttle === 0 && length(velocity) < 5);
   if (waiting && isInMiningRange(flight, rock, now)) return { flight, startAt: now };
-  const plan = new Planner(flight, now);
+  const plan = new Planner(flight, now, drive);
   plan.flyTo(spotBeside(rock, plan.system, plan.position));
   const trip = plan.finish(null);
   return { flight: trip, startAt: trip.legs.at(-1)!.arriveAt };
 }
 
 /** Leaves the station and waits in front of the entrance. */
-export function planUndock(flight: Flight, now: number): Flight | null {
+export function planUndock(flight: Flight, now: number, drive = BASE_DRIVE): Flight | null {
   if (!dockedAt(flight, now)) return null;
-  const plan = new Planner(flight, now);
+  const plan = new Planner(flight, now, drive);
   plan.leaveStation();
   return plan.finish(null);
 }
 
 /** Applies a helm order. Null when the ship is docked or a drive is engaged. */
-export function planHelm(flight: Flight, heading: Vec3, throttle: number, now: number): Flight | null {
+export function planHelm(
+  flight: Flight,
+  heading: Vec3,
+  throttle: number,
+  now: number,
+  { speed } = BASE_DRIVE,
+): Flight | null {
   if (dockedAt(flight, now) || isDriveEngaged(flight, now)) return null;
   const { systemId, position, velocity } = sampleFlight(flight, now);
   return {
     destinationId: null,
-    legs: [{ mode: "helm", systemId, from: position, velocity, heading, throttle, departAt: now, arriveAt: now }],
+    legs: [{ mode: "helm", systemId, from: position, velocity, heading, throttle, speed, departAt: now, arriveAt: now }],
   };
 }
 
@@ -306,7 +334,11 @@ class Planner {
   private time: number;
   private readonly legs: Leg[] = [];
 
-  constructor(flight: Flight, now: number) {
+  constructor(
+    flight: Flight,
+    now: number,
+    private readonly drive: Drive,
+  ) {
     const here = sampleFlight(flight, now);
     this.system = findSystem(here.systemId)!;
     this.position = here.position;
@@ -328,19 +360,19 @@ class Planner {
     }
     this.leaveStation();
     const target = dock ? gateOf(dock) : spot;
-    this.drift("spoolFtl", FTL_SPOOL_MS, this.routeTo(target)[0]!);
-    this.follow("ftl", this.routeTo(target), ftlDurationMs);
+    this.drift("spoolFtl", FTL_SPOOL_MS / this.drive.ftl, this.routeTo(target)[0]!);
+    this.follow("ftl", this.routeTo(target), (total) => ftlDurationMs(total) / this.drive.ftl);
     if (dock) this.impulse(dockingPath(dock, spot));
   }
 
   warpTo(target: StarSystem, spot: Vec3): void {
     this.leaveStation();
     const run = scale(normalize(sub(target.galaxyPosition, this.system.galaxyPosition)), WARP_RUN);
-    this.drift("spoolWarp", WARP_SPOOL_MS, this.routeTo(add(this.position, run))[0]!);
-    this.follow("warpOut", this.routeTo(add(this.position, run)), () => WARP_HALF_MS);
+    this.drift("spoolWarp", WARP_SPOOL_MS / this.drive.ftl, this.routeTo(add(this.position, run))[0]!);
+    this.follow("warpOut", this.routeTo(add(this.position, run)), () => WARP_HALF_MS / this.drive.ftl);
     this.system = target;
     this.position = sub(spot, run);
-    this.follow("warpIn", this.routeTo(spot), () => WARP_HALF_MS);
+    this.follow("warpIn", this.routeTo(spot), () => WARP_HALF_MS / this.drive.ftl);
   }
 
   leaveStation(): void {
@@ -368,7 +400,7 @@ class Planner {
   }
 
   private impulse(points: Vec3[]): void {
-    this.follow("impulse", points, (total) => Math.ceil(impulseTiming(total).seconds * 1000));
+    this.follow("impulse", points, (total) => impulseTiming(total, this.drive).seconds * 1000);
   }
 
   private drift(mode: "brake" | "spoolFtl" | "spoolWarp", durationMs: number, lookAt: Vec3): void {
@@ -381,16 +413,19 @@ class Planner {
       heading,
       throttle: 0,
       departAt: this.time,
-      arriveAt: this.time + durationMs,
+      arriveAt: this.time + Math.round(durationMs),
     };
     this.push(leg, drift(leg, leg.arriveAt).position, heading);
   }
 
   private follow(mode: PathLeg["mode"], points: Vec3[], durationMs: (total: number) => number): void {
     const path = [this.position, ...points];
-    const arriveAt = this.time + durationMs(pathLength(path));
+    const arriveAt = this.time + Math.ceil(durationMs(pathLength(path)));
     const heading = normalize(sub(path.at(-1)!, path.at(-2)!));
-    this.push({ mode, systemId: this.system.id, path, departAt: this.time, arriveAt }, path.at(-1)!, heading);
+    const { speed, acceleration } = this.drive;
+    const engine = mode === "impulse" ? { engine: { speed, acceleration } } : {};
+    const leg: PathLeg = { mode, systemId: this.system.id, path, departAt: this.time, arriveAt, ...engine };
+    this.push(leg, path.at(-1)!, heading);
   }
 
   private push(leg: Leg, position: Vec3, heading: Vec3): void {

@@ -3,6 +3,8 @@ import {
   type Assets,
   type Cargo,
   CLOSE_REPLACED,
+  type DesignOrder,
+  type FittedModule,
   GALAXY_ROOM,
   type HelmOrder,
   MSG,
@@ -35,6 +37,12 @@ export const orders = {
   undock: () => room?.send(MSG.undock),
   mine: (rockId: string) => room?.send(MSG.mine, rockId),
   sell: (cargo: Cargo) => room?.send(MSG.sell, cargo),
+  sellStored: (cargo: Cargo) => room?.send(MSG.sellStored, cargo),
+  store: (cargo: Cargo) => room?.send(MSG.store, cargo),
+  load: (cargo: Cargo) => room?.send(MSG.load, cargo),
+  buyFactory: () => room?.send(MSG.buyFactory),
+  design: (order: DesignOrder) => room?.send(MSG.design, order),
+  refit: (fitting: readonly FittedModule[]) => room?.send(MSG.refit, fitting),
 };
 
 export async function rename(name: string): Promise<NameResult> {

@@ -1,0 +1,125 @@
+import { FACTORY_LIMITS, type Factory, factoryPrice, layoutPrice, type Part } from "./factory";
+import { type FittedModule, modulesIn, statsOf } from "./fitting";
+import { solveFlow, type StationFlow } from "./flow";
+import { addCargo, type Cargo, ITEM_IDS, takeCargo, TOLERANCE, unitsIn, valueOf } from "./items";
+import { type Assets, stopMining } from "./mining";
+import type { Station } from "./universe";
+
+/** What a pilot owns at one station. */
+export interface Holdings {
+  /** At the time `since`, with fractions of what is being made. See `storageAt`. */
+  storage: Cargo;
+  factories: readonly Factory[];
+  /** Server epoch ms. */
+  since: number;
+}
+
+const NOTHING: Holdings = { storage: {}, factories: [], since: 0 };
+/** The storage can run out of each item once, and rarely more often. */
+const MAX_PHASES = 10 * ITEM_IDS.length;
+
+export function holdingsOf(assets: Assets, stationId: string): Holdings {
+  return assets.stations[stationId] ?? NOTHING;
+}
+
+/**
+ * What is in the storage now. The factories work at steady rates until the storage runs out of something, so any time
+ * offline takes only a few steps.
+ */
+export function storageAt({ storage, factories, since }: Holdings, now: number): Cargo {
+  let minutes = (now - since) / 60_000;
+  if (factories.length === 0 || !(minutes > 0)) return storage;
+  const current = { ...storage };
+  for (let phase = 0; phase < MAX_PHASES && minutes > 0; phase++) {
+    const { net } = flowWith(factories, current);
+    const changes = ITEM_IDS.filter((id) => net[id]);
+    if (changes.length === 0) break;
+    let duration = minutes;
+    for (const id of changes) if (net[id]! < 0) duration = Math.min(duration, current[id]! / -net[id]!);
+    for (const id of changes) {
+      const units = (current[id] ?? 0) + net[id]! * duration;
+      if (units > TOLERANCE || net[id]! > 0) current[id] = units;
+      else delete current[id];
+    }
+    minutes -= duration;
+  }
+  return current;
+}
+
+/** At which rates the factories work while this is in the storage. */
+export function flowWith(factories: readonly Factory[], storage: Cargo): StationFlow {
+  return solveFlow(factories, (id) => !((storage[id] ?? 0) > TOLERANCE));
+}
+
+/** Changes what a pilot owns at a station, after everything that was made there until now. */
+function update(assets: Assets, stationId: string, now: number, change: Partial<Holdings>): Assets {
+  const holdings = holdingsOf(assets, stationId);
+  const next = { storage: change.storage ?? storageAt(holdings, now), factories: holdings.factories, since: now };
+  return { ...assets, stations: { ...assets.stations, [stationId]: { ...next, ...change } } };
+}
+
+/** Null when the station has no room for another one, or the pilot not enough credits. */
+export function buyFactory(assets: Assets, station: Station, now: number): Assets | null {
+  const { factories } = holdingsOf(assets, station.id);
+  const credits = assets.credits - factoryPrice(factories.length);
+  if (factories.length >= FACTORY_LIMITS[station.size] || credits < 0) return null;
+  return update({ ...assets, credits }, station.id, now, { factories: [...factories, { layout: [] }] });
+}
+
+/** Rebuilds a factory. Null when it does not exist or the pilot cannot pay for the additional machines. */
+export function designFactory(
+  assets: Assets,
+  stationId: string,
+  index: number,
+  layout: readonly Part[],
+  now: number,
+): Assets | null {
+  const { factories } = holdingsOf(assets, stationId);
+  const factory = factories[index];
+  if (!factory) return null;
+  const credits = assets.credits + layoutPrice(factory.layout) - layoutPrice(layout);
+  if (credits < 0) return null;
+  return update({ ...assets, credits }, stationId, now, { factories: factories.with(index, { layout }) });
+}
+
+/** Moves cargo from the hold into the storage. Null when the hold does not contain all of it. */
+export function storeCargo(assets: Assets, stationId: string, moved: Cargo, now: number): Assets | null {
+  const stopped = stopMining(assets, now);
+  const cargo = takeCargo(stopped.cargo, moved);
+  if (!cargo) return null;
+  const storage = addCargo(storageAt(holdingsOf(assets, stationId), now), moved);
+  return update({ ...stopped, cargo }, stationId, now, { storage });
+}
+
+/** Moves items from the storage into the hold. Null when they are not there or do not fit. */
+export function loadCargo(assets: Assets, stationId: string, moved: Cargo, now: number): Assets | null {
+  const stopped = stopMining(assets, now);
+  const storage = takeCargo(storageAt(holdingsOf(assets, stationId), now), moved);
+  const cargo = addCargo(stopped.cargo, moved);
+  if (!storage || unitsIn(cargo) > statsOf(assets.fitting).hold) return null;
+  return update({ ...stopped, cargo }, stationId, now, { storage });
+}
+
+/** Sells straight from the storage. Null when it does not contain all of it. */
+export function sellStored(assets: Assets, stationId: string, sold: Cargo, now: number): Assets | null {
+  const storage = takeCargo(storageAt(holdingsOf(assets, stationId), now), sold);
+  if (!storage) return null;
+  return update({ ...assets, credits: assets.credits + valueOf(sold) }, stationId, now, { storage });
+}
+
+/**
+ * Replaces all modules of the ship. They come from the station's storage and go back there. Null when a module is
+ * missing, or when the cargo would no longer fit.
+ */
+export function refitShip(
+  assets: Assets,
+  stationId: string,
+  fitting: readonly FittedModule[],
+  now: number,
+): Assets | null {
+  const stopped = stopMining(assets, now);
+  const available = addCargo(storageAt(holdingsOf(assets, stationId), now), modulesIn(assets.fitting));
+  const storage = takeCargo(available, modulesIn(fitting));
+  if (!storage || unitsIn(stopped.cargo) > statsOf(fitting).hold) return null;
+  return update({ ...stopped, fitting }, stationId, now, { storage });
+}

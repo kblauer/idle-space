@@ -10,6 +10,8 @@ const columns = {
   credits: players.credits,
   cargo: players.cargo,
   mining: players.mining,
+  fitting: players.fitting,
+  stations: players.stations,
   revision: players.revision,
 };
 const UNIQUE_VIOLATION = "23505";

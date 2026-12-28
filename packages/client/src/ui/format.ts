@@ -40,6 +40,11 @@ export function formatCredits(credits: number): string {
   return `${number(credits, 0)} cr`;
 }
 
+/** Production, in units per minute. */
+export function formatRate(perMinute: number): string {
+  return `${perMinute.toLocaleString("en", { maximumFractionDigits: 2 })}/min`;
+}
+
 export function describeShip({ flight, mining }: { flight: Flight; mining: MiningJob | null }, now: number): string {
   const rock = findRock(mining?.rockId);
   if (!rock || now >= mining!.endAt) return describeFlight(flight, now);

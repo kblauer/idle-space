@@ -1,15 +1,20 @@
 import { type AuthContext, type Client, Room, ServerError } from "@colyseus/core";
 import {
   type Assets,
+  buyFactory,
   CLOSE_REPLACED,
+  designFactory,
   dockedAt,
   findPlace,
   findRock,
   type Flight,
+  loadCargo,
   MSG,
   type NameResult,
   parkedAt,
   parseCargo,
+  parseDesignOrder,
+  parseFitting,
   parseHelmOrder,
   parseName,
   planApproach,
@@ -17,12 +22,17 @@ import {
   planHelm,
   planMining,
   planUndock,
+  refitShip,
   releaseHelm,
   sampleFlight,
   sellCargo,
+  sellStored,
   START_STATION_ID,
   startMining,
+  type Station,
+  statsOf,
   stopMining,
+  storeCargo,
   type Welcome,
 } from "@idle/shared";
 import type { Auth } from "./auth";
@@ -31,6 +41,8 @@ import type { PlayerRecord, PlayerStore } from "./store";
 
 /** Helm orders arrive many times per second. A crash may lose this much manual flying. */
 const HELM_SAVE_INTERVAL_MS = 10_000;
+/** Working out how a new factory runs can take a while, so nobody may keep the server busy with it. */
+const DESIGN_INTERVAL_MS = 500;
 
 interface Pilot {
   id: string;
@@ -41,6 +53,7 @@ interface Pilot {
   /** The one connection that controls the ship. Null while the pilot is offline. */
   client: Client | null;
   helmSavedAt: number;
+  designedAt: number;
 }
 
 /** What an order changes. */
@@ -73,35 +86,58 @@ export class GalaxyRoom extends Room<{ state: GalaxyState }> {
     this.onMessage(MSG.time, () => Date.now());
     this.onMessage(MSG.rename, (client: Client, name: unknown) => this.rename(client, name));
 
-    this.onFlightOrder(MSG.setCourse, ({ flight, id }, now, placeId) => {
+    this.onFlightOrder(MSG.setCourse, ({ flight, id, assets }, now, placeId) => {
       const place = findPlace(placeId);
-      return place ? planCourse(flight, id, place, now) : null;
+      return place ? planCourse(flight, id, place, now, statsOf(assets.fitting)) : null;
     });
-    this.onFlightOrder(MSG.approach, ({ flight, id }, now, shipId) => {
+    this.onFlightOrder(MSG.approach, ({ flight, id, assets }, now, shipId) => {
       const target = this.pilots.get(shipId as string);
-      return target?.client && shipId !== id ? planApproach(flight, id, target.flight, now) : null;
+      if (!target?.client || shipId === id) return null;
+      return planApproach(flight, id, target.flight, now, statsOf(assets.fitting));
     });
-    this.onFlightOrder(MSG.helm, ({ flight }, now, payload) => {
+    this.onFlightOrder(MSG.helm, ({ flight, assets }, now, payload) => {
       const order = parseHelmOrder(payload);
-      return order ? planHelm(flight, order.heading, order.throttle, now) : null;
+      return order ? planHelm(flight, order.heading, order.throttle, now, statsOf(assets.fitting)) : null;
     });
     this.onFlightOrder(MSG.stop, ({ flight, assets }, now) => {
       const { arrived, heading } = sampleFlight(flight, now);
       if (arrived) return assets.mining && flight;
       return planHelm(flight, heading, 0, now);
     });
-    this.onFlightOrder(MSG.undock, ({ flight }, now) => planUndock(flight, now));
+    this.onFlightOrder(MSG.undock, ({ flight, assets }, now) => planUndock(flight, now, statsOf(assets.fitting)));
 
     this.onOrder(MSG.mine, ({ flight, assets }, now, rockId) => {
       const rock = findRock(rockId);
-      const plan = rock && planMining(flight, rock, now);
+      const plan = rock && planMining(flight, rock, now, statsOf(assets.fitting));
       const next = plan && startMining(assets, rock, plan.startAt, now);
       return next ? { flight: plan.flight, assets: next } : null;
     });
-    this.onOrder(MSG.sell, ({ flight, assets }, now, payload) => {
+    this.onStationOrder(MSG.sell, ({ assets }, _station, now, payload) => {
       const cargo = parseCargo(payload);
-      const next = cargo && dockedAt(flight, now) && sellCargo(assets, cargo, now);
-      return next ? { assets: next } : null;
+      return cargo ? sellCargo(assets, cargo, now) : null;
+    });
+    this.onStationOrder(MSG.sellStored, ({ assets }, { id }, now, payload) => {
+      const cargo = parseCargo(payload);
+      return cargo ? sellStored(assets, id, cargo, now) : null;
+    });
+    this.onStationOrder(MSG.store, ({ assets }, { id }, now, payload) => {
+      const cargo = parseCargo(payload);
+      return cargo ? storeCargo(assets, id, cargo, now) : null;
+    });
+    this.onStationOrder(MSG.load, ({ assets }, { id }, now, payload) => {
+      const cargo = parseCargo(payload);
+      return cargo ? loadCargo(assets, id, cargo, now) : null;
+    });
+    this.onStationOrder(MSG.buyFactory, ({ assets }, station, now) => buyFactory(assets, station, now));
+    this.onStationOrder(MSG.design, (pilot, { id }, now, payload) => {
+      if (now - pilot.designedAt < DESIGN_INTERVAL_MS) return null;
+      pilot.designedAt = now;
+      const order = parseDesignOrder(payload);
+      return order ? designFactory(pilot.assets, id, order.factory, order.layout, now) : null;
+    });
+    this.onStationOrder(MSG.refit, ({ assets }, { id }, now, payload) => {
+      const fitting = parseFitting(payload);
+      return fitting ? refitShip(assets, id, fitting, now) : null;
     });
   }
 
@@ -132,6 +168,18 @@ export class GalaxyRoom extends Room<{ state: GalaxyState }> {
     });
   }
 
+  /** An order that is only possible while docked, and concerns what the pilot owns. */
+  private onStationOrder(
+    type: string,
+    decide: (pilot: Pilot, station: Station, now: number, payload: unknown) => Assets | null,
+  ): void {
+    this.onOrder(type, (pilot, now, payload) => {
+      const station = dockedAt(pilot.flight, now);
+      const assets = station && decide(pilot, station, now, payload);
+      return assets ? { assets } : null;
+    });
+  }
+
   override async onAuth(_client: Client, _options: unknown, { headers }: AuthContext): Promise<PlayerRecord> {
     let player: PlayerRecord | null;
     try {
@@ -151,9 +199,10 @@ export class GalaxyRoom extends Room<{ state: GalaxyState }> {
     client.userData = { playerId: player.id };
     let pilot = this.pilots.get(player.id);
     if (!pilot) {
-      const { id, name, credits, cargo, mining, revision } = player;
+      const { id, name, credits, cargo, mining, fitting, stations, revision } = player;
+      const assets: Assets = { credits, cargo, mining, fitting, stations };
       const flight = player.flight ?? parkedAt(findPlace(START_STATION_ID)!, id, now);
-      pilot = { id, name, flight, assets: { credits, cargo, mining }, revision, client: null, helmSavedAt: 0 };
+      pilot = { id, name, flight, assets, revision, client: null, helmSavedAt: 0, designedAt: 0 };
       this.pilots.set(id, pilot);
     }
     const previous = pilot.client;

@@ -1,4 +1,4 @@
-import type { Cargo, Flight, MiningJob } from "@idle/shared";
+import type { Assets, Cargo, Flight, MiningJob } from "@idle/shared";
 import { sql } from "drizzle-orm";
 import { bigint, boolean, integer, jsonb, pgTable, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 
@@ -81,6 +81,8 @@ export const players = pgTable(
     credits: bigint("credits", { mode: "number" }).notNull().default(0),
     cargo: jsonb("cargo").$type<Cargo>().notNull().default({}),
     mining: jsonb("mining").$type<MiningJob>(),
+    fitting: jsonb("fitting").$type<Assets["fitting"]>().notNull().default([]),
+    stations: jsonb("stations").$type<Assets["stations"]>().notNull().default({}),
     /** Grows with every save. */
     revision: integer("revision").notNull().default(0),
     createdAt: time("created_at").notNull().defaultNow(),

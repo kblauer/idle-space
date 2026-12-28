@@ -8,7 +8,7 @@ import {
   type Flight,
   GATE_DISTANCE,
   IMPULSE_RANGE,
-  IMPULSE_SPEED,
+  BASE_DRIVE,
   length,
   parkedAt,
   parkingSpot,
@@ -146,7 +146,7 @@ describe("helm", () => {
     const flying = planHelm(outside, ahead, 1, begin)!;
     const later = begin + 20_000;
     const before = sampleFlight(flying, later);
-    expect(length(before.velocity)).toBeCloseTo(IMPULSE_SPEED, 0);
+    expect(length(before.velocity)).toBeCloseTo(BASE_DRIVE.speed, 0);
     const turned = sampleFlight(planHelm(flying, { x: 1, y: 0, z: 0 }, 0.5, later)!, later);
     expect(distance(turned.position, before.position)).toBeLessThan(0.01);
     expect(distance(turned.velocity, before.velocity)).toBeLessThan(0.01);

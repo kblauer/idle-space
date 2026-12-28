@@ -1,3 +1,4 @@
+import { type Layout, parseLayout, type Part } from "./factory";
 import type { Assets } from "./mining";
 import type { Vec3 } from "./vec";
 
@@ -15,6 +16,18 @@ export const MSG = {
   mine: "mine",
   /** Client -> server. Payload: `Cargo`, what to sell to the station the ship is docked at. */
   sell: "sell",
+  /** Client -> server. Payload: `Cargo`, what to sell from the storage of the station the ship is docked at. */
+  sellStored: "sellStored",
+  /** Client -> server. Payload: `Cargo`, what to move from the hold into the station's storage. */
+  store: "store",
+  /** Client -> server. Payload: `Cargo`, what to move from the station's storage into the hold. */
+  load: "load",
+  /** Client -> server. Buys a factory at the station the ship is docked at. */
+  buyFactory: "buyFactory",
+  /** Client -> server. Payload: `DesignOrder` for a factory at the station the ship is docked at. */
+  design: "design",
+  /** Client -> server. Payload: all `FittedModule`s that the ship should have. New ones come from the storage. */
+  refit: "refit",
   /** Client -> server. Cancels the trip and brakes, or stops mining. Ignored once a drive is engaged. */
   stop: "stop",
   /** Client -> server. Leaves the station and waits outside its entrance. */
@@ -47,6 +60,20 @@ export function parseHelmOrder(value: unknown): HelmOrder | undefined {
     heading: { x: x / size, y: y / size, z: z / size },
     throttle: Math.min(1, Math.max(0, throttle)),
   };
+}
+
+/** Replaces everything in a factory. */
+export interface DesignOrder {
+  /** Its place in the list of the pilot's factories at the station. */
+  factory: number;
+  layout: Layout;
+}
+
+/** Returns an order for a layout that can be built, or undefined. */
+export function parseDesignOrder(value: unknown): { factory: number; layout: Part[] } | undefined {
+  const { factory, layout } = (value ?? {}) as Record<string, unknown>;
+  const parts = parseLayout(layout);
+  return parts && Number.isInteger(factory) ? { factory: factory as number, layout: parts } : undefined;
 }
 
 function isFiniteNumber(value: unknown): value is number {
