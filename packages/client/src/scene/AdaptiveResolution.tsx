@@ -1,5 +1,6 @@
 import { useFrame } from "@react-three/fiber";
 import { useRef } from "react";
+import { SOFTWARE_RENDERING } from "./device";
 
 const SLOW_FRAME_S = 0.045;
 const WINDOW = 12;
@@ -7,8 +8,8 @@ const WINDOW = 12;
 const SLOW_FRAMES = 9;
 const MIN_RESOLUTION = 0.3;
 
-/** Device pixels per CSS pixel, for devices that keep up. */
-export const FULL_RESOLUTION = Math.min(2, Math.max(1, devicePixelRatio));
+/** Device pixels per CSS pixel to start with. */
+export const START_RESOLUTION = SOFTWARE_RENDERING ? MIN_RESOLUTION : Math.min(2, Math.max(1, devicePixelRatio));
 
 interface Props {
   resolution: number;

@@ -4,9 +4,10 @@ import { useRef, useState } from "react";
 import { type DirectionalLight, MathUtils } from "three";
 import { useGame } from "../net/store";
 import { select } from "../ui/state";
-import { AdaptiveResolution, FULL_RESOLUTION } from "./AdaptiveResolution";
+import { AdaptiveResolution, START_RESOLUTION } from "./AdaptiveResolution";
 import { AsteroidsMesh } from "./AsteroidsMesh";
 import { ChaseCamera } from "./ChaseCamera";
+import { SOFTWARE_RENDERING } from "./device";
 import { DriveEffect } from "./DriveEffect";
 import { frame, updateFrame, useSystemId } from "./frame";
 import { updateMarkers } from "./markers";
@@ -20,13 +21,13 @@ export function Scene() {
   const system = findSystem(useSystemId())!;
   const ships = useGame((state) => state.ships);
   const playerId = useGame((state) => state.playerId);
-  const [resolution, setResolution] = useState(FULL_RESOLUTION);
+  const [resolution, setResolution] = useState(START_RESOLUTION);
 
   return (
     <Canvas
       dpr={resolution}
       // One picture contains gun barrels and stars, at their real distances.
-      gl={{ logarithmicDepthBuffer: true }}
+      gl={{ logarithmicDepthBuffer: true, antialias: !SOFTWARE_RENDERING }}
       camera={{ near: 1, far: 1e15 }}
       onPointerMissed={() => select(null)}
     >
