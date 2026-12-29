@@ -3,7 +3,10 @@ import { type FormEvent, useState } from "react";
 import { createPilot, signInAsGuest, signInWithGoogle, signOut } from "../net/account";
 import { connect, rename } from "../net/connection";
 import { useGame } from "../net/store";
-import { Window } from "./Window";
+import { Button } from "./kit/Button";
+import { Panel } from "./kit/display";
+import { Field, TextInput } from "./kit/fields";
+import { Window } from "./kit/Window";
 
 /** Google sends the player back with this parameter when signing in fails or is cancelled. */
 const SIGN_IN_FAILED = new URLSearchParams(location.search).has("error");
@@ -27,21 +30,21 @@ export function SignIn() {
 
   return (
     <div className="overlay">
-      <section className="panel welcome" aria-label="Sign in">
+      <Panel className="welcome" label="Sign in">
         <h1>Idle Space</h1>
         <p className="muted">Sign in to board your ship. Your progress is saved to your account.</p>
         {account?.google && (
-          <button type="button" className="primary" disabled={busy} onClick={() => void attempt(signInWithGoogle)}>
+          <Button variant="primary" disabled={busy} onClick={() => void attempt(signInWithGoogle)}>
             Sign in with Google
-          </button>
+          </Button>
         )}
         {account?.guest && (
-          <button type="button" disabled={busy} onClick={() => void attempt(signInAsGuest)}>
+          <Button disabled={busy} onClick={() => void attempt(signInAsGuest)}>
             Continue as test pilot
-          </button>
+          </Button>
         )}
         {failed && <p role="alert">Signing in did not work. Please try again.</p>}
-      </section>
+      </Panel>
     </div>
   );
 }
@@ -49,7 +52,7 @@ export function SignIn() {
 export function ChooseName() {
   return (
     <div className="overlay">
-      <section className="panel welcome" aria-label="Choose a username">
+      <Panel className="welcome" label="Choose a username">
         <h1>Welcome, pilot</h1>
         <p className="muted">Choose the name other pilots will see. Your first ship is waiting at Haven Station.</p>
         <NameForm
@@ -60,21 +63,21 @@ export function ChooseName() {
             return result;
           }}
         />
-        <button type="button" onClick={() => void signOut()}>
+        <Button onClick={() => void signOut()}>
           Sign out
-        </button>
-      </section>
+        </Button>
+      </Panel>
     </div>
   );
 }
 
 export function AccountWindow({ name }: { name: string }) {
   return (
-    <Window title="Account">
+    <Window id="account" title="Account">
       <NameForm action="Change username" current={name} submit={rename} />
-      <button type="button" onClick={() => void signOut()}>
+      <Button onClick={() => void signOut()}>
         Sign out
-      </button>
+      </Button>
     </Window>
   );
 }
@@ -108,25 +111,22 @@ function NameForm({ action, current = "", submit }: NameFormProps) {
 
   return (
     <form className="name-form" onSubmit={(event) => void send(event)}>
-      <label>
-        Username
-        <input
+      <Field label="Username">
+        <TextInput
           value={name}
           maxLength={NAME_MAX}
-          autoComplete="off"
-          spellCheck={false}
           onChange={(event) => {
             setName(event.target.value);
             setResult(null);
           }}
         />
-      </label>
+      </Field>
       <p className="muted" role="status">
         {result ? MESSAGES[result] : NAME_RULES}
       </p>
-      <button type="submit" className="primary" disabled={busy || name.trim() === current}>
+      <Button type="submit" variant="primary" disabled={busy || name.trim() === current}>
         {action}
-      </button>
+      </Button>
     </form>
   );
 }

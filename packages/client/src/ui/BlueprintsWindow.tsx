@@ -1,9 +1,13 @@
 import { type Blueprint, BLUEPRINT_LIMIT, BLUEPRINT_NAME_MAX, type Layout, layoutPrice } from "@idle/shared";
-import { type FormEvent, memo, useEffect, useRef, useState } from "react";
+import { type FormEvent, memo, useEffect, useState } from "react";
 import { deleteBlueprint, loadBlueprints, saveBlueprint } from "../net/connection";
 import { StillParts } from "./FactoryBoard";
 import { atCorner, boxAround } from "./factoryEdit";
 import { formatCredits } from "./format";
+import { Button } from "./kit/Button";
+import { Dialog } from "./kit/Dialog";
+import { Actions } from "./kit/display";
+import { Field, TextInput } from "./kit/fields";
 
 const FAILED = "That did not work. Please try again.";
 
@@ -25,9 +29,7 @@ export function BlueprintsWindow({ parts, whole, editable, onPlace, onClose }: B
   const [busy, setBusy] = useState(false);
   /** The one to delete when that is confirmed. */
   const [doomed, setDoomed] = useState<string | null>(null);
-  const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => {
-    dialog.current?.showModal();
     let open = true;
     void loadBlueprints().then((loaded) => {
       if (!open) return;
@@ -66,36 +68,25 @@ export function BlueprintsWindow({ parts, whole, editable, onPlace, onClose }: B
   };
 
   return (
-    <dialog
-      ref={dialog}
-      className="recipes blueprints"
-      aria-label="Blueprints"
-      onClose={onClose}
-      // Keys must not change the factory behind it.
-      onKeyDown={(event) => event.stopPropagation()}
-    >
-      <header>
-        <strong>Blueprints</strong>
-        <button type="button" aria-label="Close blueprints" onClick={onClose}>
-          ✕
-        </button>
-      </header>
+    <Dialog title="Blueprints" className="blueprints" onClose={onClose}>
       {parts.length > 0 ? (
         <form className="blueprint-form" onSubmit={(event) => void save(event)}>
           <Drawing parts={parts} />
-          <label>
-            {whole ? "Save the whole factory" : `Save ${parts.length} selected ${parts.length === 1 ? "part" : "parts"}`}
-            <input
+          <Field
+            label={
+              whole ? "Save the whole factory" : `Save ${parts.length} selected ${parts.length === 1 ? "part" : "parts"}`
+            }
+          >
+            <TextInput
               value={name}
               maxLength={BLUEPRINT_NAME_MAX}
               placeholder="Name"
-              autoComplete="off"
               onChange={({ target }) => setName(target.value)}
             />
-          </label>
-          <button type="submit" className="primary" disabled={busy || !blueprints || !name.trim()}>
+          </Field>
+          <Button type="submit" variant="primary" disabled={busy || !blueprints || !name.trim()}>
             Save
-          </button>
+          </Button>
         </form>
       ) : (
         <p className="muted">There is nothing in this factory to save yet.</p>
@@ -114,19 +105,19 @@ export function BlueprintsWindow({ parts, whole, editable, onPlace, onClose }: B
                 {parts.length} {parts.length === 1 ? "part" : "parts"}
                 {price > 0 && ` · ${formatCredits(price)}`}
               </span>
-              <div className="actions">
-                <button type="button" className="primary" disabled={!editable} onClick={() => onPlace(parts)}>
+              <Actions>
+                <Button variant="primary" disabled={!editable} onClick={() => onPlace(parts)}>
                   Place
-                </button>
-                <button type="button" disabled={busy} onClick={() => void remove(id)}>
+                </Button>
+                <Button variant="danger" disabled={busy} onClick={() => void remove(id)}>
                   {doomed === id ? "Really delete?" : "Delete"}
-                </button>
-              </div>
+                </Button>
+              </Actions>
             </li>
           );
         })}
       </ul>
-    </dialog>
+    </Dialog>
   );
 }
 

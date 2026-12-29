@@ -14,15 +14,29 @@ export interface AuthOptions {
   google?: { clientId: string; clientSecret: string };
   /** Lets anyone play without an account. For development and tests only. */
   guests: boolean;
+  /** Who may use the debug window: verified email addresses in lower case. */
+  debuggers: "everyone" | readonly string[];
   /** Further addresses the game is opened from. */
   trustedOrigins?: string[];
   /** Accounts are kept in memory without it. */
   db?: Database;
 }
 
+export interface User {
+  id: string;
+  debug: boolean;
+}
+
+export function mayDebug(
+  debuggers: AuthOptions["debuggers"],
+  { email, emailVerified }: { email: string; emailVerified: boolean },
+): boolean {
+  return debuggers === "everyone" || (emailVerified && debuggers.includes(email.toLowerCase()));
+}
+
 export type Auth = ReturnType<typeof createAuth>;
 
-export function createAuth({ baseURL, secret, google, guests, trustedOrigins, db }: AuthOptions) {
+export function createAuth({ baseURL, secret, google, guests, debuggers, trustedOrigins, db }: AuthOptions) {
   const auth = betterAuth({
     baseURL,
     secret,
@@ -48,11 +62,12 @@ export function createAuth({ baseURL, secret, google, guests, trustedOrigins, db
     handler: auth.handler,
     methods: { google: !!google, guest: guests },
     /** The user that a request's session cookie belongs to. */
-    async userIdOf(headers: Headers | IncomingHttpHeaders): Promise<string | null> {
+    async userOf(headers: Headers | IncomingHttpHeaders): Promise<User | null> {
       const session = await auth.api.getSession({
         headers: headers instanceof Headers ? headers : fromNodeHeaders(headers),
       });
-      return session?.user.id ?? null;
+      if (!session) return null;
+      return { id: session.user.id, debug: mayDebug(debuggers, session.user) };
     },
   };
 }

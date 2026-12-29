@@ -21,7 +21,9 @@ import { orders } from "../net/connection";
 import { type Ship, useGame } from "../net/store";
 import { describeShip, formatCredits, formatDistance, formatDuration } from "./format";
 import { leaveHelm } from "./helm";
-import { closeMenu, select, type Selection, useUi } from "./state";
+import { Button, CloseButton } from "./kit/Button";
+import { Panel } from "./kit/display";
+import { select, type Selection, useUi } from "./state";
 
 const KINDS: Record<Place["kind"], string> = {
   star: "Star",
@@ -116,7 +118,7 @@ export function TargetPanel({ own, now }: { own: Ship; now: number }) {
 
   const { name, details, action, arriveAt, order } = target;
   return (
-    <section className="panel target" aria-label="Target">
+    <Panel className="target" label="Target">
       <div className="target-text">
         <strong>{name}</strong>
         <span className="muted">
@@ -124,23 +126,19 @@ export function TargetPanel({ own, now }: { own: Ship; now: number }) {
           {arriveAt !== null && arriveAt > now && ` · ${formatDuration(arriveAt - now)}`}
         </span>
       </div>
-      <button
-        type="button"
-        className="primary"
+      <Button
+        variant="primary"
         disabled={arriveAt === null || !online}
         onClick={() => {
           leaveHelm();
           order();
           select(null);
-          if (useUi.getState().open === "map") closeMenu();
         }}
       >
         {action}
-      </button>
-      <button type="button" aria-label="Clear target" onClick={() => select(null)}>
-        ✕
-      </button>
-    </section>
+      </Button>
+      <CloseButton label="Clear target" onClick={() => select(null)} />
+    </Panel>
   );
 }
 

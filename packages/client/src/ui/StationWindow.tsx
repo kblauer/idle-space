@@ -21,7 +21,10 @@ import { useGame } from "../net/store";
 import { formatCredits, formatRate } from "./format";
 import { ItemName } from "./ItemName";
 import { useUi } from "./state";
-import { Window } from "./Window";
+import { Button, Segmented } from "./kit/Button";
+import { Actions, Section, Table } from "./kit/display";
+import { Select } from "./kit/fields";
+import { Window } from "./kit/Window";
 
 interface StationWindowProps {
   /** In the hold. */
@@ -40,21 +43,19 @@ export function StationWindow({ cargo, docked, now, online }: StationWindowProps
   const station = findPlace(chosen && options.includes(chosen) ? chosen : options[0]);
 
   return (
-    <Window title="Station">
+    <Window id="station" title="Station" aside={station?.kind === "station" && station.name}>
       {station?.kind !== "station" ? (
         <p className="muted">Dock at a station to use its storage and to build factories.</p>
       ) : (
         <>
-          {options.length > 1 ? (
-            <select aria-label="Station" value={station.id} onChange={({ target }) => setChosen(target.value)}>
+          {options.length > 1 && (
+            <Select aria-label="Station" value={station.id} onChange={({ target }) => setChosen(target.value)}>
               {options.map((id) => (
                 <option key={id} value={id}>
                   {findPlace(id)!.name}
                 </option>
               ))}
-            </select>
-          ) : (
-            <p>{station.name}</p>
+            </Select>
           )}
           {station !== docked && <p className="muted">Dock here to change anything.</p>}
           <Factories station={station} here={station === docked && online} />
@@ -72,13 +73,7 @@ function Factories({ station, here }: { station: Station; here: boolean }) {
   const limit = FACTORY_LIMITS[station.size];
   const price = factoryPrice(factories.length);
   return (
-    <section aria-label="Factories">
-      <h2>
-        Factories{" "}
-        <span className="muted">
-          {factories.length} / {limit}
-        </span>
-      </h2>
+    <Section title="Factories" aside={`${factories.length} / ${limit}`}>
       {factories.map(({ layout }, index) => {
         const machines = layout.filter(({ kind }) => isMachine(kind)).length;
         return (
@@ -89,33 +84,37 @@ function Factories({ station, here }: { station: Station; here: boolean }) {
                 {machines} {machines === 1 ? "machine" : "machines"}
               </span>
             </span>
-            <button type="button" onClick={() => useUi.setState({ factory: { stationId: station.id, index } })}>
+            <Button onClick={() => useUi.setState({ factory: { stationId: station.id, index } })}>
               {here ? "Design" : "View"} factory {index + 1}
-            </button>
+            </Button>
           </div>
         );
       })}
       {factories.length < limit ? (
-        <button
-          type="button"
-          className="primary wide"
+        <Button
+          variant="primary"
+          wide
           disabled={!here || assets.credits < price}
           onClick={orders.buyFactory}
         >
           Buy factory for {formatCredits(price)}
-        </button>
+        </Button>
       ) : (
         <p className="muted">There is no room for more factories here.</p>
       )}
-    </section>
+    </Section>
   );
 }
 
-const AMOUNTS = [1, 10, Infinity];
+const AMOUNTS = [
+  [1, 1],
+  [10, 10],
+  [Infinity, "All"],
+] as const;
 
 function Storage({ station, here, cargo, now }: { station: Station; here: boolean; cargo: Cargo; now: number }) {
   const assets = useGame((state) => state.assets);
-  const [amount, setAmount] = useState(Infinity);
+  const [amount, setAmount] = useState<number>(Infinity);
   const holdings = holdingsOf(assets, station.id);
   const exact = storageAt(holdings, now);
   const { net } = flowWith(holdings.factories, exact);
@@ -130,32 +129,18 @@ function Storage({ station, here, cargo, now }: { station: Station; here: boolea
   };
 
   return (
-    <section aria-label="Storage">
-      <h2>Storage</h2>
+    <Section title="Storage">
       {items.length === 0 ? (
         <p className="muted">Nothing is stored here. Factories take their materials from this storage.</p>
       ) : (
         <>
-          <div className="actions" role="group" aria-label="Units to move">
-            {AMOUNTS.map((units) => (
-              <button key={units} type="button" aria-pressed={amount === units} onClick={() => setAmount(units)}>
-                {units === Infinity ? "All" : units}
-              </button>
-            ))}
-            <button type="button" disabled={!here || unitsIn(cargo) === 0} onClick={() => orders.store(cargo)}>
+          <Actions>
+            <Segmented label="Units to move" options={AMOUNTS} value={amount} onChange={setAmount} />
+            <Button disabled={!here || unitsIn(cargo) === 0} onClick={() => orders.store(cargo)}>
               Store all cargo
-            </button>
-          </div>
-          <table className="storage">
-            <thead>
-              <tr>
-                <th>Item</th>
-                <th>Stored</th>
-                <th>Hold</th>
-                <th />
-              </tr>
-            </thead>
-            <tbody>
+            </Button>
+          </Actions>
+          <Table columns={["Item", "Stored", "Hold", ""]}>
               {items.map((id) => (
                 <tr key={id}>
                   <td>
@@ -173,27 +158,25 @@ function Storage({ station, here, cargo, now }: { station: Station; here: boolea
                   </td>
                   <td>{aboard[id] ?? 0}</td>
                   <td className="storage-actions">
-                    <button type="button" {...move(id, aboard[id], orders.store)}>
+                    <Button {...move(id, aboard[id], orders.store)}>
                       Store
-                    </button>
-                    <button type="button" {...move(id, storage[id], orders.load, room)}>
+                    </Button>
+                    <Button {...move(id, storage[id], orders.load, room)}>
                       Load
-                    </button>
-                    <button
-                      type="button"
+                    </Button>
+                    <Button
                       title={`Sell for ${formatCredits(valueOf({ [id]: 1 }))} each`}
                       {...move(id, storage[id], orders.sellStored)}
                     >
                       Sell
-                    </button>
+                    </Button>
                   </td>
                 </tr>
               ))}
-            </tbody>
-          </table>
+          </Table>
         </>
       )}
-    </section>
+    </Section>
   );
 }
 

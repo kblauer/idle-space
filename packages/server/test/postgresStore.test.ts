@@ -13,7 +13,7 @@ describe.skipIf(!url)("PostgresPlayerStore", () => {
   const db = openDatabase(url ?? "postgres://unused");
   const store = new PostgresPlayerStore(db);
   const baseURL = "http://localhost";
-  const auth = createAuth({ baseURL, secret: "a-secret-that-is-only-used-in-tests", guests: true, db });
+  const auth = createAuth({ baseURL, secret: "a-secret-that-is-only-used-in-tests", guests: true, debuggers: [], db });
   afterAll(() => store.close());
 
   const newName = () => randomUUID().slice(0, 13);
@@ -27,7 +27,7 @@ describe.skipIf(!url)("PostgresPlayerStore", () => {
       }),
     );
     const cookie = response.headers.getSetCookie().map((value) => value.split(";")[0]).join("; ");
-    return (await auth.userIdOf(new Headers({ cookie })))!;
+    return (await auth.userOf(new Headers({ cookie })))!.id;
   }
 
   it("creates one pilot for simultaneous attempts", async () => {

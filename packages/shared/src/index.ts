@@ -1,4 +1,5 @@
 export * from "./asteroids";
+export * from "./debug";
 export * from "./factory";
 export * from "./fitting";
 export * from "./flight";

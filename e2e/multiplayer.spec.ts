@@ -30,8 +30,11 @@ async function launchPilot(browser: Browser) {
 }
 
 async function openMap(page: Page) {
-  await page.getByRole("button", { name: "Map", exact: true }).click();
-  return page.getByRole("dialog", { name: "Map" });
+  const map = page.getByRole("dialog", { name: "Map" });
+  // It stays open until the pilot closes it.
+  if (!(await map.isVisible())) await page.getByRole("button", { name: "Map", exact: true }).click();
+  await expect(map).toBeVisible();
+  return map;
 }
 
 /** Points at many places in the scene and clicks the closest asteroid. Returns the name of its mineral. */
@@ -71,8 +74,8 @@ test("two pilots see each other travel, and a trip survives a reload", async ({ 
   await expect(seenByB).toContainText("Docked at Haven Station");
   const map = await openMap(a.page);
   await map.getByRole("button", { name: "Cinder" }).click();
-  await map.getByRole("button", { name: "Engage FTL drive" }).click();
-  await expect(map).toBeHidden();
+  await a.page.getByRole("button", { name: "Engage FTL drive" }).click();
+  await expect(map).toBeVisible();
   await expect(trip).toHaveText("En route to Cinder");
   await expect(seenByB).toContainText("En route to Cinder");
   await expect(a.page.locator("canvas")).toBeVisible();
@@ -80,6 +83,7 @@ test("two pilots see each other travel, and a trip survives a reload", async ({ 
   await a.page.reload();
   await expect(a.page.getByTestId("own-name")).toHaveText(a.name);
   await expect(trip).toHaveText("En route to Cinder");
+  await expect(map).toBeVisible();
   await expect(a.page.getByRole("progressbar", { name: "Spooling FTL drive" })).toBeVisible({ timeout: 30_000 });
   await expect(trip).toHaveText("In orbit of Cinder", { timeout: 40_000 });
 
@@ -105,7 +109,7 @@ test("a pilot undocks, steers by hand, and picks another system on the map", asy
   const map = await openMap(page);
   await map.getByRole("button", { name: "Galaxy" }).click();
   await map.getByRole("button", { name: "Kestrel" }).click();
-  await map.getByRole("button", { name: "Engage warp drive" }).click();
+  await page.getByRole("button", { name: "Engage warp drive" }).click();
   await expect(trip).toHaveText("En route to Kestrel Star");
   await expect(page.getByRole("progressbar", { name: "Spooling warp drive" })).toBeVisible({ timeout: 15_000 });
   await page.getByRole("button", { name: "Cancel" }).click();
@@ -172,10 +176,11 @@ test("a pilot mines an asteroid, finds the ore aboard after a reload, and sells 
 
   let map = await openMap(page);
   await map.getByRole("button", { name: "The Drift" }).click();
-  await map.getByRole("button", { name: "Engage FTL drive" }).click();
+  await page.getByRole("button", { name: "Engage FTL drive" }).click();
   await expect(trip).toHaveText("Near The Drift", { timeout: 60_000 });
   await expect(page.getByRole("button", { name: "Sell" })).toBeDisabled();
 
+  await page.getByRole("button", { name: "Close map" }).click();
   const mineral = await chooseAsteroid(page);
   await page.getByRole("button", { name: "Approach and mine" }).click();
   await expect(trip).toHaveText(`Approaching ${mineral} asteroid`);
@@ -192,7 +197,7 @@ test("a pilot mines an asteroid, finds the ore aboard after a reload, and sells 
 
   map = await openMap(page);
   await map.getByRole("button", { name: "Haven Station" }).click();
-  await map.getByRole("button", { name: "Engage FTL drive" }).click();
+  await page.getByRole("button", { name: "Engage FTL drive" }).click();
   await expect(trip).toHaveText("Docked at Haven Station", { timeout: 90_000 });
   await expect(page.getByTestId("credits")).toHaveText("0 cr");
 
@@ -215,7 +220,7 @@ test("a pilot mines an asteroid, finds the ore aboard after a reload, and sells 
   await context.close();
 });
 
-test("a pilot looks at the ship's modules, and keys do not steer meanwhile", async ({ browser }) => {
+test("a pilot looks at the ship's modules", async ({ browser }) => {
   test.slow();
   const { context, page, errors } = await launchPilot(browser);
   const ship = page.getByRole("dialog", { name: "Ship" });
@@ -223,8 +228,6 @@ test("a pilot looks at the ship's modules, and keys do not steer meanwhile", asy
   await expect(ship.getByTestId("ship-grid")).toBeVisible();
   await expect(ship.getByRole("region", { name: "Performance" })).toContainText("400 m/s");
   await expect(ship.getByRole("region", { name: "Stored modules" })).toContainText("There are no modules here");
-  await page.keyboard.press("m");
-  await expect(page.getByRole("dialog", { name: "Map" })).toBeHidden();
   await page.keyboard.press("Escape");
   await expect(ship).toBeHidden();
   expect(errors).toEqual([]);
@@ -256,4 +259,79 @@ test("a pilot changes their username, but not to a taken one", async ({ browser 
   expect([...a.errors, ...b.errors]).toEqual([]);
   await a.context.close();
   await b.context.close();
+});
+
+test("a pilot arranges several windows, and finds them again after a reload", async ({ browser }) => {
+  test.slow();
+  const { context, page, errors } = await launchPilot(browser);
+  const cargo = page.getByRole("dialog", { name: "Cargo" });
+  const pilots = page.getByRole("dialog", { name: "Pilots" });
+  await page.getByRole("button", { name: "Cargo" }).click();
+  await page.getByRole("button", { name: "Pilots", exact: true }).click();
+  await expect(cargo).toBeVisible();
+  await expect(pilots).toBeVisible();
+
+  const drag = async (x: number, y: number, dx: number, dy: number) => {
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x + dx, y + dy, { steps: 4 });
+    await page.mouse.up();
+  };
+  const before = (await pilots.boundingBox())!;
+  await drag(before.x + 100, before.y + 20, 0, 150);
+  const moved = (await pilots.boundingBox())!;
+  expect(moved.y).toBeCloseTo(before.y + 150, 0);
+  await drag(moved.x + moved.width - 8, moved.y + moved.height - 8, -60, 90);
+  const resized = (await pilots.boundingBox())!;
+  expect(resized.width).toBeCloseTo(moved.width - 60, 0);
+  expect(resized.height).toBeCloseTo(moved.height + 90, 0);
+  // No window can be lost outside of the page.
+  await drag(resized.x + 100, resized.y + 20, -3_000, -3_000);
+  const cornered = (await pilots.boundingBox())!;
+  expect(Math.min(cornered.x, cornered.y)).toBeGreaterThanOrEqual(0);
+
+  await page.reload();
+  await expect(cargo).toBeVisible();
+  await expect.poll(() => pilots.boundingBox()).toEqual(cornered);
+  await page.getByRole("button", { name: "Close pilots" }).click();
+  await page.reload();
+  await expect(cargo).toBeVisible();
+  await expect(pilots).toBeHidden();
+  expect(errors).toEqual([]);
+  await context.close();
+});
+
+// Guests may debug, because there are none on the live site.
+test("a tester gets credits and modules, and teleports", async ({ browser }) => {
+  test.slow();
+  const { context, page, errors } = await launchPilot(browser);
+  const trip = page.getByTestId("own-trip");
+  const debug = page.getByRole("dialog", { name: "Debug" });
+  await page.getByRole("button", { name: "Debug" }).click();
+  await debug.getByRole("spinbutton", { name: "Credits" }).fill("2500");
+  await debug.getByRole("button", { name: "Give credits" }).click();
+  await expect(page.getByTestId("credits")).toHaveText("2,500 cr");
+  await debug.getByRole("button", { name: "Take credits" }).click();
+  await expect(page.getByTestId("credits")).toHaveText("0 cr");
+
+  await debug.getByRole("combobox", { name: "Place" }).selectOption("perch");
+  await debug.getByRole("button", { name: "Go to place" }).click();
+  await expect(trip).toHaveText("Docked at Perch Station");
+  await debug.getByRole("combobox", { name: "Item" }).selectOption("railgun");
+  await debug.getByRole("combobox", { name: "Where" }).selectOption("perch");
+  await debug.getByRole("button", { name: "Give items" }).click();
+  await debug.getByRole("button", { name: "Close debug" }).click();
+  await page.getByRole("button", { name: "Ship", exact: true }).click();
+  await expect(page.getByRole("region", { name: "Stored modules" })).toContainText("Railgun × 10");
+  await page.getByRole("button", { name: "Close ship" }).click();
+
+  await page.getByRole("button", { name: "Debug" }).click();
+  await debug.getByRole("combobox", { name: "System" }).selectOption("thule");
+  await debug.getByRole("button", { name: "AU" }).click();
+  await debug.getByRole("spinbutton", { name: "X" }).fill("-1.5");
+  await debug.getByRole("button", { name: "Go to point" }).click();
+  await expect(trip).toHaveText("Holding position in Thule");
+  await expect(debug.getByRole("region", { name: "Position" })).toContainText("-224,400,000,000 m");
+  expect(errors).toEqual([]);
+  await context.close();
 });

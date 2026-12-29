@@ -6,6 +6,7 @@ import {
   type BlueprintResult,
   type Cargo,
   CLOSE_REPLACED,
+  type DebugOrder,
   type DesignOrder,
   type FittedModule,
   GALAXY_ROOM,
@@ -46,6 +47,8 @@ export const orders = {
   buyFactory: () => room?.send(MSG.buyFactory),
   design: (order: DesignOrder) => room?.send(MSG.design, order),
   refit: (fitting: readonly FittedModule[]) => room?.send(MSG.refit, fitting),
+  /** Ignored unless this pilot may debug. */
+  debug: (order: DebugOrder) => room?.send(MSG.debug, order),
 };
 
 export async function rename(name: string): Promise<NameResult> {
