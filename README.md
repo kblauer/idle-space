@@ -38,7 +38,7 @@ PostgreSQL store tests are skipped unless `TEST_DATABASE_URL` points to a migrat
   flying works the same way: each helm order starts a new leg. Mining is stored as a rock with a start and an end.
   A factory is a network of steady rates, which only change when the storage runs out of something. Auto-miners add
   steady rates to the storage of their station.
-- **Real scale.** Positions and sizes are in metres, and a system has its star at the origin. Ships are 36 to
+- **Real scale.** Positions and sizes are in metres, and a system has its star at the origin. Ships are 34 to
   160 m long, stations 2 to 9 km across, and planets thousands of kilometres.
 - **Generated worlds are seeded.** Systems, stations, asteroid belts and their rocks are random, but come out the same on
   the server and on every client. Changing how they are generated moves the places that pilots are at, and the rocks that
