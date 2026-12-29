@@ -121,7 +121,8 @@ export function solveFlow(
     solved.set(factories, known);
   }
   const imported = new Set<ItemId>();
-  for (const { layout } of factories) {
+  for (const { layout, off } of factories) {
+    if (off) continue;
     for (const { kind, item } of layout) if (kind === "import" && item) imported.add(item);
   }
   const empty = new Set([...imported].filter(isEmpty).sort());
@@ -258,10 +259,10 @@ function run(
   const lacking = new Set([...empty].filter((item) => !income[item]));
   const result: StationFlow = {
     net: {},
-    factories: factories.map(({ layout }) => ({
+    factories: factories.map(({ layout, off }) => ({
       parts: layout.map(() => ({})),
       machines: new Map(),
-      arrivals: arrivalsOf(layout, lacking),
+      arrivals: off ? layout.map(() => new Set()) : arrivalsOf(layout, lacking),
     })),
   };
   const carry = (item: ItemId, stored: boolean) => {
@@ -315,7 +316,9 @@ function runMachine({ factory, index, inputs, output, outs }: MachineNode, resul
 function connect(factories: readonly Factory[]): Network {
   const network: Network = { conveyors: [], machines: [], depots: new Map(), lanes: [] };
   const outlets = new Map<MachineNode, readonly Target[]>();
-  factories.forEach(({ layout }, factory) => {
+  factories.forEach(({ layout, off }, factory) => {
+    // Nothing moves in a factory that is switched off.
+    if (off) return;
     const floor = new Floor(layout, factory);
     network.conveyors.push(...floor.finished.reverse());
     network.machines.push(...floor.machines);
@@ -414,6 +417,22 @@ function arrivalsOf(layout: Layout, empty: ReadonlySet<ItemId> = new Set()): Set
     if (kind === "import" && item && !empty.has(item)) send(item, { conveyor });
   }
   return arrivals;
+}
+
+/**
+ * The items that factories can take from the storage or add to it, whether they do so at the moment or not. Those that
+ * are switched off count as well.
+ */
+export function itemsHandled(factories: readonly Factory[]): Set<ItemId> {
+  const items = new Set<ItemId>();
+  for (const { layout } of factories) {
+    const arrivals = arrivalsOf(layout);
+    layout.forEach(({ kind, item }, index) => {
+      if (kind === "import" && item) items.add(item);
+      if (kind === "export") for (const arrived of arrivals[index]!) items.add(arrived);
+    });
+  }
+  return items;
 }
 
 /**

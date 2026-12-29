@@ -54,6 +54,8 @@ export type Layout = readonly Part[];
 
 export interface Factory {
   layout: Layout;
+  /** Switched off: it stands still and keeps its machines. Missing while it works. */
+  off?: boolean;
 }
 
 export function isMachine(kind: string): kind is MachineId {

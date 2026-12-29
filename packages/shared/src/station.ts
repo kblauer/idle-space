@@ -2,8 +2,8 @@ import { type DeployedMiner, minerIncome } from "./autoMiners";
 import { FACTORY_LIMITS, type Factory, factoryPrice, layoutPrice, type Part } from "./factory";
 import { type FittedModule, modulesIn, statsOf } from "./fitting";
 import { canDock } from "./flight";
-import { solveFlow, type StationFlow } from "./flow";
-import { addCargo, type Cargo, ITEM_IDS, takeCargo, TOLERANCE, unitsIn, valueOf } from "./items";
+import { itemsHandled, solveFlow, type StationFlow } from "./flow";
+import { addCargo, type Cargo, ITEM_IDS, type ItemId, takeCargo, TOLERANCE, unitsIn, valueOf } from "./items";
 import { type Assets, stopMining } from "./mining";
 import { type ShipId, SHIPS } from "./ships";
 import type { Station } from "./universe";
@@ -65,8 +65,36 @@ export function flowWith(factories: readonly Factory[], storage: Cargo, income: 
 /** Changes what a pilot owns at a station, after everything that was made there until now. */
 export function updateHoldings(assets: Assets, stationId: string, now: number, change: Partial<Holdings>): Assets {
   const holdings = holdingsOf(assets, stationId);
-  const next = { ...holdings, storage: change.storage ?? storageAt(holdings, now), since: now };
-  return { ...assets, stations: { ...assets.stations, [stationId]: { ...next, ...change } } };
+  const next = { ...holdings, storage: change.storage ?? storageAt(holdings, now), ...change, since: now };
+  return { ...assets, stations: { ...assets.stations, [stationId]: { ...next, storage: withoutStuck(next) } } };
+}
+
+/**
+ * The storage without the fractions of items that no factory makes or uses any more, and that no miner sends: nothing
+ * would ever finish them.
+ */
+function withoutStuck({ storage, factories, miners = [] }: Holdings): Cargo {
+  const whole = (id: ItemId) => Math.floor((storage[id] ?? 0) + TOLERANCE);
+  const started = ITEM_IDS.filter((id) => (storage[id] ?? 0) - whole(id) > TOLERANCE);
+  if (started.length === 0) return storage;
+  const handled = itemsHandled(factories);
+  const mined = minerIncome(miners, Infinity);
+  const rest = { ...storage };
+  for (const id of started) {
+    if (handled.has(id) || mined[id]) continue;
+    if (whole(id) > 0) rest[id] = whole(id);
+    else delete rest[id];
+  }
+  return rest;
+}
+
+/** Switches a factory on or off. Null when it does not exist or is already like that. */
+export function switchFactory(assets: Assets, stationId: string, index: number, on: boolean, now: number): Assets | null {
+  const { factories } = holdingsOf(assets, stationId);
+  const factory = factories[index];
+  if (!factory || on === !factory.off) return null;
+  const { layout } = factory;
+  return updateHoldings(assets, stationId, now, { factories: factories.with(index, on ? { layout } : { layout, off: true }) });
 }
 
 /** Null when the station has no room for another one, or the pilot not enough credits. */
@@ -90,7 +118,8 @@ export function designFactory(
   if (!factory) return null;
   const credits = assets.credits + layoutPrice(factory.layout) - layoutPrice(layout);
   if (credits < 0) return null;
-  return updateHoldings({ ...assets, credits }, stationId, now, { factories: factories.with(index, { layout }) });
+  const rebuilt = factories.with(index, { ...factory, layout });
+  return updateHoldings({ ...assets, credits }, stationId, now, { factories: rebuilt });
 }
 
 /** Moves cargo from the hold into the storage. Null when the hold does not contain all of it. */

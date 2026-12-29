@@ -10,9 +10,14 @@ import {
   type PartKind,
   sizeOf,
 } from "@idle/shared";
-import type { ReactNode } from "react";
+import type { CSSProperties, ReactNode } from "react";
 import { type Track, TRACKS } from "./beltShape";
+import { formatRate } from "./format";
 import { ItemGlyph } from "./ItemGlyph";
+
+/** Short enough for one square. */
+const formatUnits = (perMinute: number) =>
+  perMinute.toLocaleString("en", { maximumFractionDigits: perMinute < 10 ? 2 : 1 });
 
 /*
  * What stands on the factory floor, from above. One unit is one square. Everything that has a direction is drawn as if
@@ -22,13 +27,34 @@ import { ItemGlyph } from "./ItemGlyph";
 const place = ({ x, y }: Part) => `translate(${x + 0.5} ${y + 0.5})`;
 const turn = (direction: Direction) => `rotate(${direction * 90})`;
 
+/** Belts are drawn with two items on each square. */
+const ITEMS_PER_SQUARE = 2;
+/** Seconds. Slower than this looks like standing still. */
+const SLOWEST_PACE = 60;
+
+/** Sets how long anything on a conveyor takes to cross a square, so that as many items pass as it really carries. */
+function paceOf(rate: number): CSSProperties {
+  return { "--pace": `${Math.min(SLOWEST_PACE, (ITEMS_PER_SQUARE * 60) / rate)}s` } as CSSProperties;
+}
+
+interface PartTrackProps {
+  part: Part;
+  track: Track;
+  /** Units per minute that pass. Stands still at 0. */
+  rate: number;
+}
+
 /** The moving surface under the items. Export ports have none. */
-export function PartTrack({ part, track, running }: { part: Part; track: Track; running: boolean }) {
+export function PartTrack({ part, track, rate }: PartTrackProps) {
   const { kind, direction } = part;
   if (isMachine(kind) || kind === "export") return null;
   const across = kind === "splitter" || kind === "crossing";
   return (
-    <g transform={`${place(part)} ${turn(direction)}`} className={running ? "track track-running" : "track"}>
+    <g
+      transform={`${place(part)} ${turn(direction)}`}
+      className={rate > 0 ? "track track-running" : "track"}
+      style={rate > 0 ? paceOf(rate) : undefined}
+    >
       {across && <Surface line="M0 -0.5V0.5" />}
       <Surface line={TRACKS[track]} />
       {kind === "belt" && (
@@ -59,18 +85,18 @@ interface BeltItemsProps {
   part: Part;
   track: Track;
   items: readonly ItemId[];
-  /** Otherwise they wait for something to take them. */
-  running: boolean;
+  /** Units per minute that pass. At 0 they wait for something to take them. */
+  rate: number;
 }
 
-/** A belt is always full, because it brings more than what is taken, or waits. */
-export function BeltItems({ part, track, items, running }: BeltItemsProps) {
+/** A belt is always full, because it brings more than what is taken, or waits. It is as fast as what is taken. */
+export function BeltItems({ part, track, items, rate }: BeltItemsProps) {
   return (
-    <g transform={`${place(part)} ${turn(part.direction)}`}>
+    <g transform={`${place(part)} ${turn(part.direction)}`} style={rate > 0 ? paceOf(rate) : undefined}>
       {[0, 1].map((half) => (
         <g
           key={half}
-          className={`belt-item belt-item-${half}${running ? " belt-item-moving" : ""}`}
+          className={`belt-item belt-item-${half}${rate > 0 ? " belt-item-moving" : ""}`}
           style={{ offsetPath: `path("${TRACKS[track]}")` }}
         >
           <g transform={turn(((4 - part.direction) % 4) as Direction)}>
@@ -84,12 +110,13 @@ export function BeltItems({ part, track, items, running }: BeltItemsProps) {
 }
 
 /** What hides the items: machines, ports, splitters and crossings. */
-export function PartCover({ part, running, state }: { part: Part; running: boolean; state?: MachineState }) {
+export function PartCover({ part, rate = 0, state }: { part: Part; rate?: number; state?: MachineState }) {
   const { kind, direction, item } = part;
   if (kind === "belt") return null;
   if (isMachine(kind)) return <Machine part={part} kind={kind} state={state} />;
+  const port = kind === "import" || kind === "export";
   return (
-    <g transform={place(part)} className={`cover cover-${kind}${running ? " cover-running" : ""}`}>
+    <g transform={place(part)} className={`cover cover-${kind}${rate > 0 ? " cover-running" : ""}`}>
       {kind === "splitter" && (
         <g transform={turn(direction)}>
           <rect x="-0.38" y="-0.38" width="0.76" height="0.76" rx="0.14" className="cover-body" />
@@ -121,6 +148,13 @@ export function PartCover({ part, running, state }: { part: Part; running: boole
           <path d="M-0.2 0.04V0.2H0.2V0.04" className="cover-line" />
           <path d="M-0.05 -0.22H0.05V-0.08H0.15L0 0.09 -0.15 -0.08H-0.05z" className="cover-light" />
         </>
+      )}
+      {/* What it takes from the storage or adds to it, in units per minute. */}
+      {port && rate > 0 && (
+        <text y="0.47" fontSize="0.3" className="port-rate">
+          <title>{formatRate(rate)}</title>
+          {formatUnits(rate)}
+        </text>
       )}
     </g>
   );
@@ -248,8 +282,8 @@ export function PartIcon({ kind }: { kind: PartKind }) {
   const part: Part = { kind, x: 0, y: 0, direction: 0, item: null };
   return (
     <svg viewBox={`-0.05 -0.05 ${size + 0.15} ${size + 0.15}`} className="part-icon" aria-hidden="true">
-      <PartTrack part={part} track="straight" running={false} />
-      <PartCover part={part} running={false} />
+      <PartTrack part={part} track="straight" rate={0} />
+      <PartCover part={part} />
     </svg>
   );
 }

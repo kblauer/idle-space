@@ -15,6 +15,7 @@ import {
   MSG,
   type NameResult,
   type ShipId,
+  type SwitchOrder,
   type Welcome,
 } from "@idle/shared";
 import { loadAccount, renewSession } from "./account";
@@ -58,6 +59,7 @@ export const orders = {
   load: (cargo: Cargo) => room?.send(MSG.load, cargo),
   buyFactory: () => room?.send(MSG.buyFactory),
   design: (order: DesignOrder) => room?.send(MSG.design, order),
+  switchFactory: (order: SwitchOrder) => room?.send(MSG.switchFactory, order),
   refit: (fitting: readonly FittedModule[]) => room?.send(MSG.refit, fitting),
   tradeShip: (ship: ShipId) => room?.send(MSG.tradeShip, ship),
   /** Ignored unless this pilot may debug. */

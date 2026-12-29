@@ -80,7 +80,7 @@ function Factories({ station, here }: { station: Station; here: boolean }) {
   const price = factoryPrice(factories.length);
   return (
     <Section title="Factories" aside={`${factories.length} / ${limit}`}>
-      {factories.map(({ layout }, index) => {
+      {factories.map(({ layout, off }, index) => {
         const machines = layout.filter(({ kind }) => isMachine(kind)).length;
         return (
           <div key={index} className="station-row">
@@ -88,11 +88,23 @@ function Factories({ station, here }: { station: Station; here: boolean }) {
               Factory {index + 1}{" "}
               <span className="muted">
                 {machines} {machines === 1 ? "machine" : "machines"}
+                {off && " · Off"}
               </span>
             </span>
-            <Button onClick={() => useUi.setState({ factory: { stationId: station.id, index } })}>
-              {here ? "Design" : "View"} factory {index + 1}
-            </Button>
+            <span className="station-buttons">
+              <Button
+                aria-label={`Factory ${index + 1} on`}
+                title={off ? "Switch it on" : "Switch it off. It keeps its machines"}
+                pressed={!off}
+                disabled={!here}
+                onClick={() => orders.switchFactory({ factory: index, on: !!off })}
+              >
+                {off ? "Off" : "On"}
+              </Button>
+              <Button onClick={() => useUi.setState({ factory: { stationId: station.id, index } })}>
+                {here ? "Design" : "View"} factory {index + 1}
+              </Button>
+            </span>
           </div>
         );
       })}

@@ -129,7 +129,8 @@ work. The tiers are in `packages/shared/src/autoMiners.ts`, and `launch.ts` has 
 
 While docked, open **Station** to move cargo into the station's storage and to buy factories. The storage has no limit, and
 each pilot has a separate one at every station. Small stations have room for 2 factories per pilot, medium ones for 3 and
-large ones for 5.
+large ones for 5. Each can be switched off in the list, which keeps its machines. What is left of a unit that no factory
+makes or uses any more, and no auto-miner sends, is dropped from the storage.
 
 **Design** opens the factory floor. Import ports put an item from the storage onto a belt, machines turn items into others,
 and export ports put what arrives back into the storage. Changes are a draft, with a preview of its rates, until they are
@@ -162,17 +163,19 @@ On a keyboard, the buttons show their keys. All but `Esc` can be changed under *
 | `Ctrl`+`C`, `Ctrl`+`V` | Copy the selection and place it, place it again |
 | `Ctrl`+`Z`, `Ctrl`+`Y` | Undo, redo |
 | `Delete` | Remove the selected parts |
-| Right click | Remove the part under the mouse, or all that it is dragged over |
+| Right click | Remove the part under the mouse, or all that it is dragged over. With a part about to be placed, go back to selecting |
 | `B`, `P`, `C` | Build, open the blueprints, open the recipes |
 | `Esc` | Cancel, clear the selection, then close the factory |
 
 **Recipes** on the factory screen lists everything that machines can make. Choosing one shows a flowchart of all its steps
 from the minerals on, with the number of machines that keep each other busy, and what it is used to make. Following those
-buttons or the steps of the chart shows the path so far, which leads back.
+buttons or the steps of the chart shows the path so far, which leads back. **Pin** keeps a recipe in a window over the
+factory floor, which **Pinned recipe** shows and hides. It is saved in the browser.
 
 Recipes are in `packages/shared/src/items.ts` and `modules.ts`, and `flow.ts` works out the rates. Belts carry 60 units per
 minute. Items on the same belt do not block each other: one that is not needed waits, and the others move on. Belts fill at
-once, so a new factory has its full speed from the start.
+once, so a new factory has its full speed from the start. They are drawn as fast as what they carry, and ports show their
+rates.
 
 ## Ships
 

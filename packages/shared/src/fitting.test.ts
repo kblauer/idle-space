@@ -91,12 +91,13 @@ describe("refitting", () => {
 
   it("takes modules from the storage and puts them back", () => {
     const fitted = refitShip(assets, "haven", [at("cargoPod", 3, 5)], 0)!;
-    expect(fitted.stations.haven!.storage).toEqual({ cargoPod: 0.5, stripLaser: 1 });
+    // No factory here would finish the other half.
+    expect(fitted.stations.haven!.storage).toEqual({ stripLaser: 1 });
     expect(statsOf(fitted).hold).toBe(HOLD_SIZE + 25);
     expect(refitShip(fitted, "haven", [at("cargoPod", 3, 5), at("cargoPod", 5, 5)], 0)).toBeNull();
     // Moving the same module needs no other one.
     expect(refitShip(fitted, "haven", [at("cargoPod", 5, 5)], 0)).not.toBeNull();
-    expect(refitShip(fitted, "haven", [], 0)!.stations.haven!.storage).toEqual({ cargoPod: 1.5, stripLaser: 1 });
+    expect(refitShip(fitted, "haven", [], 0)!.stations.haven!.storage).toEqual({ cargoPod: 1, stripLaser: 1 });
   });
 
   it("does not drop cargo that needs the room", () => {

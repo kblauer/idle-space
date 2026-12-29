@@ -602,6 +602,12 @@ canvas {
   margin: 6px 0;
 }
 
+.station-buttons {
+  display: flex;
+  flex: none;
+  gap: 6px;
+}
+
 .rate {
   display: block;
   font: 12px/1.4 var(--mono);
@@ -663,8 +669,46 @@ canvas {
   gap: 8px;
 }
 
+.floor-frame {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+}
+
+/* Over a corner of the floor. */
+.pinned-recipe {
+  position: absolute;
+  z-index: 1;
+  top: 8px;
+  right: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: min(520px, calc(100% - 16px));
+  max-height: min(340px, calc(100% - 16px));
+  border: 1px solid var(--line-strong);
+  background: var(--solid);
+}
+
+.pinned-recipe .recipe {
+  margin: 0 10px;
+}
+
+.recipe-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.recipe-head nav {
+  flex: 1;
+  min-width: 0;
+}
+
 .floor-area {
   flex: 1;
+  min-width: 0;
   min-height: 0;
   container-type: size;
   overflow: auto;
@@ -768,8 +812,9 @@ canvas {
   stroke: var(--data);
 }
 
+/* `--pace` is how long a square takes at the rate that passes. */
 .track-running .track-slats {
-  animation: move-track 0.8s linear infinite;
+  animation: move-track var(--pace) linear infinite;
 }
 
 @keyframes move-track {
@@ -789,11 +834,11 @@ canvas {
 }
 
 .belt-item-moving {
-  animation: move-item 0.8s linear infinite;
+  animation: move-item var(--pace) linear infinite;
 }
 
 .belt-item-moving.belt-item-1 {
-  animation-delay: -0.4s;
+  animation-delay: calc(var(--pace) / -2);
 }
 
 @keyframes move-item {
@@ -855,6 +900,17 @@ canvas {
   stroke: var(--signal);
   stroke-width: 0.08;
   stroke-dasharray: 0.09 0.08;
+}
+
+.port-rate {
+  font-family: var(--mono);
+  font-weight: 600;
+  text-anchor: middle;
+  fill: #fff;
+  stroke: var(--well);
+  stroke-width: 0.07;
+  stroke-linejoin: round;
+  paint-order: stroke;
 }
 
 .badge {

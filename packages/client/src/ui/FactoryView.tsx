@@ -7,6 +7,7 @@ import {
   holdingsOf,
   isMachine,
   type ItemId,
+  ITEMS,
   type Layout,
   layoutPrice,
   MACHINES,
@@ -60,7 +61,8 @@ import { choosesPart, HINTS, isPartTool, itemsFor, nameOf, PART_KINDS, type Tool
 import { formatCredits } from "./format";
 import { Button, CloseButton } from "./kit/Button";
 import { Actions, Panel, TitleBar } from "./kit/display";
-import { RecipesWindow } from "./RecipesWindow";
+import { pinRecipe, showPinnedRecipe, usePinnedRecipe } from "./pinnedRecipe";
+import { RecipeChart, RecipesWindow, RecipeText } from "./RecipesWindow";
 import { useUi } from "./state";
 
 /** A press on the floor, until it is released. */
@@ -124,6 +126,7 @@ export function FactoryView({ stationId, index, docked, now, online }: FactoryVi
   /** What the stamp tool places. */
   const [stamp, setStamp] = useState<Layout>(NO_PARTS);
   const clipboard = useClipboard((state) => state.parts);
+  const pin = usePinnedRecipe();
   const dialog = useRef<HTMLDivElement>(null);
   useEffect(() => dialog.current?.focus(), []);
 
@@ -189,6 +192,8 @@ export function FactoryView({ stationId, index, docked, now, online }: FactoryVi
   };
 
   const onStart = (square: Square, { touch, add, right }: Press) => {
+    // Puts down the part that was about to be placed.
+    if (right && (isPartTool(tool) || tool === "stamp")) return chooseTool("select");
     if (right && !(editable && isRightClickBound())) return;
     const erases = editable && (right || tool === "erase");
     const part = partAt(current(), square);
@@ -400,7 +405,10 @@ export function FactoryView({ stationId, index, docked, now, online }: FactoryVi
 
   return (
     <div ref={dialog} className="screen" role="dialog" aria-label="Factory" tabIndex={-1}>
-      <TitleBar title={`Factory ${index + 1}`} aside={findPlace(stationId)?.name}>
+      <TitleBar
+        title={`Factory ${index + 1}`}
+        aside={`${findPlace(stationId)?.name ?? ""}${factories[index]?.off ? " · Switched off" : ""}`}
+      >
         <div className="header-buttons">
           <Button onClick={() => setOpen("blueprints")}>
             Blueprints <Key action="blueprints" />
@@ -408,6 +416,11 @@ export function FactoryView({ stationId, index, docked, now, online }: FactoryVi
           <Button onClick={() => setOpen("recipes")}>
             Recipes <Key action="recipes" />
           </Button>
+          {pin.item && (
+            <Button pressed={pin.shown} onClick={() => showPinnedRecipe(!pin.shown)}>
+              Pinned recipe
+            </Button>
+          )}
           <CloseButton label="Close factory" onClick={() => useUi.setState({ factory: null })} />
         </div>
       </TitleBar>
@@ -443,6 +456,19 @@ export function FactoryView({ stationId, index, docked, now, online }: FactoryVi
           </Button>
         </div>
       )}
+      <div className="floor-frame">
+        {pin.item && pin.shown && (
+          <section className="pinned-recipe" aria-label="Pinned recipe">
+            <TitleBar title="Pinned" aside={ITEMS[pin.item].name}>
+              <Button variant="quiet" onClick={() => pinRecipe(null)}>
+                Unpin
+              </Button>
+              <CloseButton label="Hide pinned recipe" onClick={() => showPinnedRecipe(false)} />
+            </TitleBar>
+            <RecipeText product={pin.item} />
+            <RecipeChart product={pin.item} onChoose={pinRecipe} />
+          </section>
+        )}
       <div className="floor-area">
         <FactoryBoard
           layout={shown}
@@ -459,6 +485,7 @@ export function FactoryView({ stationId, index, docked, now, online }: FactoryVi
           onEnd={onEnd}
           onLeave={() => setHover(null)}
         />
+      </div>
       </div>
       <div className="factory-bottom">
         <Panel label="Part">

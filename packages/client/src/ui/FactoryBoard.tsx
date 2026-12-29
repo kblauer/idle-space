@@ -138,22 +138,23 @@ const Parts = memo(function Parts({ layout, flow }: { layout: Layout; flow: Fact
     const moving = Object.keys(flow.parts[i]!) as ItemId[];
     // What waits on a belt does not keep the rest from moving.
     const items = [...new Set([...moving, ...flow.arrivals[i]!])];
-    return { part, items, running: moving.length > 0, key: keyOf(part), track: trackOf(grid, part), state: flow.machines.get(i) };
+    const rate = moving.reduce((sum, id) => sum + flow.parts[i]![id]!, 0);
+    return { part, items, rate, key: keyOf(part), track: trackOf(grid, part), state: flow.machines.get(i) };
   });
   return (
     <>
-      {parts.map(({ part, running, key, track }) => (
-        <PartTrack key={key} part={part} track={track} running={running} />
+      {parts.map(({ part, rate, key, track }) => (
+        <PartTrack key={key} part={part} track={track} rate={rate} />
       ))}
       {/* Starts all animations together, so that items move on from one belt to the next. */}
-      <g key={layout.length + ":" + parts.filter(({ running }) => running).length}>
-        {parts.map(({ part, items, running, key, track }) => {
+      <g key={layout.length + ":" + parts.filter(({ rate }) => rate > 0).length}>
+        {parts.map(({ part, items, rate, key, track }) => {
           if (items.length === 0 || (part.kind !== "belt" && part.kind !== "import")) return null;
-          return <BeltItems key={key} part={part} track={track} items={items} running={running} />;
+          return <BeltItems key={key} part={part} track={track} items={items} rate={rate} />;
         })}
       </g>
-      {parts.map(({ part, running, key, state }) => (
-        <PartCover key={key} part={part} running={running} state={state} />
+      {parts.map(({ part, rate, key, state }) => (
+        <PartCover key={key} part={part} rate={rate} state={state} />
       ))}
     </>
   );
@@ -165,10 +166,10 @@ export function StillParts({ parts, around = [] }: { parts: Layout; around?: Lay
   return (
     <>
       {parts.map((part) => (
-        <PartTrack key={keyOf(part)} part={part} track={trackOf(grid, part)} running={false} />
+        <PartTrack key={keyOf(part)} part={part} track={trackOf(grid, part)} rate={0} />
       ))}
       {parts.map((part) => (
-        <PartCover key={keyOf(part)} part={part} running={false} />
+        <PartCover key={keyOf(part)} part={part} />
       ))}
     </>
   );
