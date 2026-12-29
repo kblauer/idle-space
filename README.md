@@ -81,6 +81,18 @@ built. Machines cost credits, which are paid back when they are removed.
 | Assembler | 3 × 3 | Frames, motors and circuits, and drive cores, processors and reactor cores from those |
 | Shipyard | 4 × 4 | Ship modules |
 
+Drag a part to move it; with a finger, tap it first. On a keyboard, the buttons show their keys:
+
+| Key | Does |
+|---|---|
+| `1`–`9` | Belt, splitter, crossing, import port, export port, smelter, press, assembler, shipyard |
+| `V`, `X` | Select, erase |
+| `R`, `Shift`+`R` | Rotate the chosen, dragged or next part |
+| `Q` | Continue with a copy of the part under the mouse |
+| `Delete` | Remove the chosen part |
+| `B`, `C` | Build, open the recipes |
+| `Esc` | Cancel dragging or drawing, then close the factory |
+
 **Recipes** on the factory screen lists everything that machines can make. Choosing one shows a flowchart of all its steps
 from the minerals on, with the number of machines that keep each other busy.
 

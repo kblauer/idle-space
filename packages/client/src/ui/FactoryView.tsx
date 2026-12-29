@@ -24,17 +24,19 @@ import {
   storageAt,
   turned,
 } from "@idle/shared";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { orders } from "../net/connection";
 import { useGame } from "../net/store";
 import { FactoryBoard } from "./FactoryBoard";
 import { PartIcon } from "./FactoryParts";
 import {
+  covers,
   directionOf,
   draftOf,
   dropDraft,
   isSameLayout,
   leadBelt,
+  movedPart,
   partAround,
   partAt,
   placePart,
@@ -61,8 +63,30 @@ const CONVEYOR_NAMES = {
 } as const;
 const nameOf = (kind: PartKind) => (isMachine(kind) ? MACHINES[kind].name : CONVEYOR_NAMES[kind]);
 
+/** Shown on the buttons. */
+const TOOL_KEYS: Record<Tool, string> = {
+  select: "V",
+  belt: "1",
+  splitter: "2",
+  crossing: "3",
+  import: "4",
+  export: "5",
+  smelter: "6",
+  press: "7",
+  assembler: "8",
+  shipyard: "9",
+  erase: "X",
+};
+/** By the place of the key on the keyboard, like all others in the game. */
+const TOOL_OF_CODE = new Map(
+  (Object.keys(TOOL_KEYS) as Tool[]).flatMap((tool) => {
+    const key = TOOL_KEYS[tool];
+    return /\d/.test(key) ? [[`Digit${key}`, tool], [`Numpad${key}`, tool]] : [[`Key${key}`, tool]];
+  }) as [string, Tool][],
+);
+
 const HINTS: Record<Tool, string> = {
-  select: "Choose a part to change it.",
+  select: "Choose a part to change it, or drag it to another place. With a finger, choose it first.",
   erase: "Draw over parts to remove them.",
   belt: "Draw a line to lead a belt along it. Going straight over another belt makes a crossing.",
   splitter: "Divides a belt to the front and both sides, by what they can use.",
@@ -78,6 +102,25 @@ const HINTS: Record<Tool, string> = {
 const imports: readonly ItemId[] = ITEM_IDS.filter((id) => ITEMS[id].recipe?.machine !== "shipyard");
 const itemsFor = (kind: PartKind): readonly ItemId[] =>
   isMachine(kind) ? productsOf(kind) : kind === "import" ? imports : [];
+
+/** A press on the floor, until it is released. */
+interface Stroke {
+  /** The square where it is. */
+  at: Square;
+  previous: Direction | null;
+  moved: boolean;
+  /** A part that moves along. */
+  grip: Grip | null;
+}
+
+interface Grip {
+  /** Where it was. */
+  from: Part;
+  /** Where it would be dropped. */
+  part: Part;
+  /** From its top left square to where it is held. */
+  offset: Square;
+}
 
 interface FactoryViewProps {
   stationId: string;
@@ -104,7 +147,9 @@ export function FactoryView({ stationId, index, docked, now, online }: FactoryVi
   /** What was last chosen for each kind of part. New ones start with it. */
   const [lastItems, setLastItems] = useState<Partial<Record<PartKind, ItemId>>>({});
   const [showRecipes, setShowRecipes] = useState(false);
-  const stroke = useRef<{ at: Square; previous: Direction | null; moved: boolean } | null>(null);
+  const stroke = useRef<Stroke | null>(null);
+  /** What is being dragged, once it has left its place. */
+  const [dragged, setDragged] = useState<Grip | null>(null);
   const dialog = useRef<HTMLDivElement>(null);
   useEffect(() => dialog.current?.focus(), []);
 
@@ -122,17 +167,39 @@ export function FactoryView({ stationId, index, docked, now, online }: FactoryVi
   const selected = (selectedAt && partAt(shown, selectedAt)) ?? null;
   const newPart = (kind: PartKind, square: Square) => partAround(kind, square, direction, lastItems[kind] ?? null);
   const planted = hover && editable && tool !== "select" && tool !== "erase" ? newPart(tool, hover) : null;
-  const ghost = planted && { part: planted, possible: placePart(shown, planted) !== null };
+  const target = dragged?.part ?? planted;
+  const others = dragged ? removeAt(shown, dragged.from) : shown;
+  const ghost = target && { part: target, possible: placePart(others, target) !== null };
 
-  const onStart = (square: Square) => {
-    if (!editable) return;
-    stroke.current = { at: square, previous: null, moved: false };
-    if (tool === "erase") change(removeAt(current(), square));
+  const drag = (line: Stroke, grip: Grip) => {
+    line.grip = grip;
+    setDragged(grip);
+  };
+  const stopDragging = () => {
+    stroke.current = null;
+    setDragged(null);
+  };
+
+  const onStart = (square: Square, touch: boolean) => {
+    const part = editable && tool === "select" ? partAt(current(), square) : undefined;
+    // A finger may be about to scroll instead.
+    const held = part && (!touch || (selected && covers(selected, square)));
+    const grip = held ? { from: part, part, offset: { x: square.x - part.x, y: square.y - part.y } } : null;
+    stroke.current = { at: square, previous: null, moved: false, grip };
+    if (editable && tool === "erase") change(removeAt(current(), square));
   };
   const onMove = (square: Square, pressed: boolean) => {
     if (hover?.x !== square.x || hover.y !== square.y) setHover(square);
     const line = stroke.current;
-    if (!pressed || !line || (tool !== "belt" && tool !== "erase")) return;
+    if (!pressed || !line) return;
+    if (line.grip) {
+      if (line.at.x === square.x && line.at.y === square.y) return;
+      line.at = square;
+      const { part, offset } = line.grip;
+      drag(line, { ...line.grip, part: movedPart(part, { x: square.x - offset.x, y: square.y - offset.y }) });
+      return;
+    }
+    if (!editable || (tool !== "belt" && tool !== "erase")) return;
     for (const next of squaresBetween(line.at, square)) {
       if (tool === "erase") change(removeAt(current(), next));
       else {
@@ -146,12 +213,16 @@ export function FactoryView({ stationId, index, docked, now, online }: FactoryVi
   };
   const onEnd = (square: Square | null) => {
     const line = stroke.current;
-    stroke.current = null;
+    stopDragging();
+    if (!square || !line) return;
     if (tool === "select" || !editable) {
-      if (square) setSelectedAt(square);
-      return;
+      const { from, part } = line.grip ?? {};
+      if (!from || !part || from === part) return setSelectedAt(square);
+      const next = isSamePart(from, part) ? null : placePart(removeAt(current(), from), part);
+      if (next) change(next);
+      return setSelectedAt(next ? part : from);
     }
-    if (!square || !line || line.moved || tool === "erase") return;
+    if (line.moved || tool === "erase") return;
     const part = newPart(tool, square);
     const next = placePart(current(), part);
     if (!next) return;
@@ -162,9 +233,11 @@ export function FactoryView({ stationId, index, docked, now, online }: FactoryVi
     setTool("select");
   };
 
-  const rotate = () => {
-    if (tool === "select" && selected) change(replacePart(shown, selected, turnedPart(selected)));
-    else setDirection(turned(direction, 1));
+  const rotate = (by: 1 | -1 = 1) => {
+    const line = stroke.current;
+    if (line?.grip) drag(line, { ...line.grip, part: turnedPart(line.grip.part, by) });
+    else if (tool === "select" && selected) change(replacePart(shown, selected, turnedPart(selected, by)));
+    else setDirection(turned(direction, by));
   };
   const remove = () => {
     if (selected) change(shown.filter((part) => part !== selected));
@@ -172,6 +245,57 @@ export function FactoryView({ stationId, index, docked, now, online }: FactoryVi
 
   const cost = layoutPrice(layout) - layoutPrice(built);
   const affordable = assets.credits >= cost;
+  const canBuild = changed && editable && online && affordable;
+  const build = () => orders.design({ factory: index, layout });
+
+  const chooseTool = (next: Tool) => {
+    stopDragging();
+    setTool(next);
+  };
+  /** Continues with a part like the one under the mouse. */
+  const copy = () => {
+    const part = hover && partAt(shown, hover);
+    if (!part) return chooseTool("select");
+    chooseTool(part.kind);
+    setDirection(part.direction);
+    if (part.item) setLastItems({ ...lastItems, [part.kind]: part.item });
+  };
+
+  /** Returns whether the key did something. */
+  const press = ({ code, shiftKey, repeat }: KeyboardEvent): boolean => {
+    if (code === "Escape") {
+      // Without anything to cancel, it closes the factory.
+      if (!dragged && tool === "select") return false;
+      chooseTool("select");
+      return true;
+    }
+    if (repeat) return false;
+    if (code === "KeyC") {
+      setShowRecipes(true);
+      return true;
+    }
+    if (!editable) return false;
+    const next = TOOL_OF_CODE.get(code);
+    if (next) chooseTool(next);
+    else if (code === "KeyR") rotate(shiftKey ? -1 : 1);
+    else if (code === "KeyQ") copy();
+    else if (code === "KeyB" && canBuild) build();
+    else if ((code === "Delete" || code === "Backspace") && !dragged) remove();
+    else return false;
+    return true;
+  };
+  const onKey = useEffectEvent((event: KeyboardEvent) => {
+    if (event.ctrlKey || event.metaKey || event.altKey || event.target instanceof HTMLSelectElement) return;
+    if (document.querySelector("dialog:modal") || !press(event)) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+  });
+  useEffect(() => {
+    // The focus can be anywhere, for example after its button has gone. Comes before the keys of the game.
+    const listener = (event: KeyboardEvent) => onKey(event);
+    addEventListener("keydown", listener, { capture: true });
+    return () => removeEventListener("keydown", listener, { capture: true });
+  }, []);
 
   return (
     <div
@@ -180,11 +304,6 @@ export function FactoryView({ stationId, index, docked, now, online }: FactoryVi
       role="dialog"
       aria-label="Factory"
       tabIndex={-1}
-      onKeyDown={(event) => {
-        if (!editable || event.target instanceof HTMLSelectElement || event.ctrlKey || event.metaKey) return;
-        if (event.code === "KeyR") rotate();
-        else if (event.code === "Delete" || event.code === "Backspace") remove();
-      }}
     >
       <header>
         <strong>
@@ -192,7 +311,7 @@ export function FactoryView({ stationId, index, docked, now, online }: FactoryVi
         </strong>
         <div className="header-buttons">
           <button type="button" onClick={() => setShowRecipes(true)}>
-            Recipes
+            Recipes <Key name="C" />
           </button>
           <button type="button" aria-label="Close factory" onClick={() => useUi.setState({ factory: null })}>
             ✕
@@ -201,16 +320,16 @@ export function FactoryView({ stationId, index, docked, now, online }: FactoryVi
       </header>
       {editable && (
         <div className="tools" role="toolbar" aria-label="Parts">
-          <ToolButton id="select" label="Select" tool={tool} onChoose={setTool} />
+          <ToolButton id="select" label="Select" tool={tool} onChoose={chooseTool} />
           {(Object.keys(CONVEYOR_NAMES) as (keyof typeof CONVEYOR_NAMES)[]).map((id) => (
-            <ToolButton key={id} id={id} label={CONVEYOR_NAMES[id]} tool={tool} onChoose={setTool} />
+            <ToolButton key={id} id={id} label={CONVEYOR_NAMES[id]} tool={tool} onChoose={chooseTool} />
           ))}
           {MACHINE_IDS.map((id) => (
-            <ToolButton key={id} id={id} label={MACHINES[id].name} price={MACHINES[id].price} tool={tool} onChoose={setTool} />
+            <ToolButton key={id} id={id} label={MACHINES[id].name} price={MACHINES[id].price} tool={tool} onChoose={chooseTool} />
           ))}
-          <ToolButton id="erase" label="Erase" tool={tool} onChoose={setTool} />
-          <button type="button" onClick={rotate}>
-            Rotate {tool !== "select" && ["→", "↓", "←", "↑"][direction]}
+          <ToolButton id="erase" label="Erase" tool={tool} onChoose={chooseTool} />
+          <button type="button" onClick={() => rotate()}>
+            Rotate {tool !== "select" && ["→", "↓", "←", "↑"][direction]} <Key name="R" />
           </button>
         </div>
       )}
@@ -219,9 +338,11 @@ export function FactoryView({ stationId, index, docked, now, online }: FactoryVi
           layout={shown}
           flow={own}
           selected={selected}
+          moving={dragged?.from ?? null}
           ghost={ghost}
-          showEdge={editable && (tool === "import" || tool === "export")}
+          showEdge={editable && (target?.kind === "import" || target?.kind === "export" || tool === "import" || tool === "export")}
           drawing={editable && tool !== "select"}
+          movable={editable && tool === "select"}
           onStart={onStart}
           onMove={onMove}
           onEnd={onEnd}
@@ -240,11 +361,19 @@ export function FactoryView({ stationId, index, docked, now, online }: FactoryVi
                 change(replacePart(shown, selected, { ...selected, item }));
                 if (item) setLastItems({ ...lastItems, [selected.kind]: item });
               }}
-              onRotate={rotate}
+              onRotate={() => rotate()}
               onRemove={remove}
             />
           ) : (
-            <p className="muted">{editable ? HINTS[tool] : "Dock here to change this factory."}</p>
+            <>
+              <p className="muted">{editable ? HINTS[tool] : "Dock here to change this factory."}</p>
+              {editable && (
+                <p className="muted key-hints">
+                  <Key name="Q" /> copies the part under the mouse, <Key name="Shift R" /> rotates back, <Key name="Del" />{" "}
+                  removes the chosen part, <Key name="Esc" /> cancels.
+                </p>
+              )}
+            </>
           )}
         </section>
         <section className="panel" aria-label="Production">
@@ -257,12 +386,12 @@ export function FactoryView({ stationId, index, docked, now, online }: FactoryVi
               <button
                 type="button"
                 className="primary"
-                disabled={!editable || !online || !affordable}
-                onClick={() => orders.design({ factory: index, layout })}
+                disabled={!canBuild}
+                onClick={build}
               >
                 {affordable ? "Build" : "Too expensive:"}
                 {cost > 0 && ` for ${formatCredits(cost)}`}
-                {cost < 0 && ` and get ${formatCredits(-cost)}`}
+                {cost < 0 && ` and get ${formatCredits(-cost)}`} <Key name="B" />
               </button>
             </div>
           )}
@@ -280,7 +409,17 @@ export function FactoryView({ stationId, index, docked, now, online }: FactoryVi
 
 const NO_PARTS: Layout = [];
 const NO_FLOW: FactoryFlow = { parts: [], machines: new Map() };
-const turnedPart = (part: Part): Part => ({ ...part, direction: turned(part.direction, 1) });
+const turnedPart = (part: Part, by: 1 | -1): Part => ({ ...part, direction: turned(part.direction, by) });
+const isSamePart = (a: Part, b: Part) => a.x === b.x && a.y === b.y && a.direction === b.direction;
+
+/** Hidden without a mouse, where there is usually no keyboard either. */
+function Key({ name }: { name: string }) {
+  return (
+    <kbd className="key" aria-hidden="true">
+      {name}
+    </kbd>
+  );
+}
 
 interface ToolButtonProps {
   id: Tool;
@@ -292,10 +431,17 @@ interface ToolButtonProps {
 
 function ToolButton({ id, label, price, tool, onChoose }: ToolButtonProps) {
   return (
-    <button type="button" aria-label={label} aria-pressed={tool === id} onClick={() => onChoose(id)}>
+    <button
+      type="button"
+      aria-label={label}
+      aria-pressed={tool === id}
+      aria-keyshortcuts={TOOL_KEYS[id]}
+      onClick={() => onChoose(id)}
+    >
       {id !== "select" && id !== "erase" && <PartIcon kind={id} />}
       {label}
       {price !== undefined && <span className="muted"> {formatCredits(price)}</span>}
+      <Key name={TOOL_KEYS[id]} />
     </button>
   );
 }

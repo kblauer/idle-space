@@ -62,11 +62,13 @@ export function isSameLayout(a: Layout, b: Layout): boolean {
   return a.length === b.length && describe(a) === describe(b);
 }
 
-export function partAt(layout: Layout, { x, y }: Square): Part | undefined {
-  return layout.find((part) => {
-    const size = sizeOf(part.kind);
-    return x >= part.x && x < part.x + size && y >= part.y && y < part.y + size;
-  });
+export function covers(part: Part, { x, y }: Square): boolean {
+  const size = sizeOf(part.kind);
+  return x >= part.x && x < part.x + size && y >= part.y && y < part.y + size;
+}
+
+export function partAt(layout: Layout, square: Square): Part | undefined {
+  return layout.find((part) => covers(part, square));
 }
 
 export function replacePart(layout: Layout, old: Part, part: Part): Layout {
@@ -99,6 +101,19 @@ export function partAround(kind: PartKind, { x, y }: Square, direction: Directio
     item,
   };
   return kind === "import" ? { ...part, direction: inwards(part) ?? direction } : part;
+}
+
+/** The same part somewhere else on the floor. */
+export function movedPart(part: Part, { x, y }: Square): Part {
+  const size = sizeOf(part.kind);
+  const moved = {
+    ...part,
+    x: Math.min(FLOOR_WIDTH - size, Math.max(0, x)),
+    y: Math.min(FLOOR_HEIGHT - size, Math.max(0, y)),
+  };
+  // A port at another side of the floor must lead inwards from there.
+  if (part.kind !== "import" || inwards(moved) === inwards(part)) return moved;
+  return { ...moved, direction: inwards(moved) ?? part.direction };
 }
 
 function inwards({ x, y }: Square): Direction | undefined {

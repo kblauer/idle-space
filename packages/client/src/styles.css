@@ -751,6 +751,22 @@ select {
   display: none;
 }
 
+.key {
+  padding: 0 5px;
+  border: 1px solid #34435f;
+  border-radius: 4px;
+  background: #0b1020;
+  color: #9aa7bd;
+  font: 11px/1.5 system-ui, sans-serif;
+}
+
+@media not (any-pointer: fine) {
+  .key,
+  .key-hints {
+    display: none;
+  }
+}
+
 .header-buttons {
   display: flex;
   gap: 8px;
@@ -802,6 +818,14 @@ select {
   fill: none;
   stroke: #ffb454;
   stroke-width: 0.08;
+}
+
+/* Where a dragged part comes from. */
+.floor-moving {
+  fill: rgb(11 16 32 / 70%);
+  stroke: #56657f;
+  stroke-width: 0.05;
+  stroke-dasharray: 0.15 0.1;
 }
 
 .floor-ghost {
