@@ -9,6 +9,10 @@ const FLIGHT = {
   pitchDown: "Nose down",
   stop: "Cut throttle",
   map: "Open or close map",
+  focus: "Next enemy",
+  overcharge: "Overcharge",
+  brace: "Brace",
+  pulse: "Ion pulse",
 } as const;
 
 /** Those with the name of a tool choose it. */
@@ -83,6 +87,10 @@ const DEFAULTS: Bindings = {
   pitchDown: [{ code: "ArrowDown", label: "↓" }, null],
   stop: [letter("X"), null],
   map: [letter("M"), null],
+  focus: [letter("F"), null],
+  overcharge: digit("1"),
+  brace: digit("2"),
+  pulse: digit("3"),
 
   select: [letter("V"), null],
   area: [letter("S"), null],

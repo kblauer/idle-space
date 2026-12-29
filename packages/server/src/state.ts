@@ -11,6 +11,8 @@ export const ShipState = schema(
     model: t.string(),
     /** The `mountedModules` as JSON. The rest of the fitting stays private too. */
     mounts: t.string(),
+    /** The `Battle` or null as JSON. */
+    battle: t.string(),
   },
   "ShipState",
 );

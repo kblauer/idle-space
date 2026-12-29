@@ -411,3 +411,54 @@ test("a tester gets credits and modules, and teleports", async ({ browser }) => 
   expect(errors).toEqual([]);
   await context.close();
 });
+
+test("a pilot destroys the enemies of a contract and is paid for it", async ({ browser }, testInfo) => {
+  // Two trips and a fight.
+  test.setTimeout(300_000);
+  const { context, page, errors } = await launchPilot(browser);
+  const trip = page.getByTestId("own-trip");
+  const contracts = page.getByRole("dialog", { name: "Contracts" });
+  const contract = contracts.getByRole("listitem").filter({ hasText: "Minimal threat" });
+
+  await page.getByRole("button", { name: "Contracts", exact: true }).click();
+  await contract.first().getByRole("button", { name: "Accept" }).click();
+  await contract.getByRole("button", { name: "Set waypoint" }).click();
+  await page.getByRole("button", { name: "Attack", exact: true }).click();
+  await expect(trip).toHaveText("On the way to a fight");
+  await contracts.getByRole("button", { name: "Close contracts" }).click();
+
+  await expect(trip).toHaveText("Fighting the Riven", { timeout: 90_000 });
+  const abilities = page.getByRole("group", { name: "Abilities" });
+  await abilities.getByRole("button", { name: "Overcharge" }).click();
+  await expect(abilities.getByRole("button", { name: /^Overcharge, ready in/ })).toBeDisabled();
+  await testInfo.attach("battle", { body: await page.screenshot(), contentType: "image/png" });
+  await expect(page.getByText("All enemies destroyed")).toBeVisible({ timeout: 90_000 });
+
+  await page.getByRole("button", { name: "Return to Haven Station" }).click();
+  await expect(trip).toHaveText("Docked at Haven Station", { timeout: 90_000 });
+  await page.getByRole("button", { name: "Contracts", exact: true }).click();
+  await contracts.getByRole("button", { name: /^Report for/ }).click();
+  await expect(contracts.getByText("0 / 5")).toBeVisible();
+
+  expect(errors).toEqual([]);
+  await context.close();
+});
+
+test("a pilot takes freight on board and abandons it", async ({ browser }) => {
+  test.slow();
+  const { context, page, errors } = await launchPilot(browser);
+  const contracts = page.getByRole("dialog", { name: "Contracts" });
+  await page.getByRole("button", { name: "Contracts", exact: true }).click();
+  const offer = contracts.getByRole("listitem").filter({ hasText: "Freight" });
+  await offer.first().getByRole("button", { name: "Accept" }).click();
+  await expect(contracts.getByText("1 / 5")).toBeVisible();
+
+  await page.getByRole("button", { name: "Cargo", exact: true }).click();
+  await expect(page.getByText(/units are freight for contracts/)).toBeVisible();
+  await page.getByRole("button", { name: "Close cargo" }).click();
+  await contracts.getByRole("button", { name: "Abandon" }).click();
+  await expect(contracts.getByText("0 / 5")).toBeVisible();
+
+  expect(errors).toEqual([]);
+  await context.close();
+});

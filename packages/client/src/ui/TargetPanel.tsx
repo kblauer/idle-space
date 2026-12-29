@@ -3,11 +3,13 @@ import {
   canDock,
   distance,
   dockedAt,
+  engageEnemies,
   findPlace,
   findRock,
   findSystem,
   type Flight,
   isDriveEngaged,
+  isFighting,
   MINERALS,
   parkingSpot,
   padSizes,
@@ -19,6 +21,7 @@ import {
   SHIPS,
   startMining,
   statsOf,
+  THREATS,
 } from "@idle/shared";
 import { orders } from "../net/connection";
 import { type Ship, useGame } from "../net/store";
@@ -84,6 +87,23 @@ function targetOf({ kind, id }: Selection, { own, assets, ships, now }: Situatio
     };
   }
 
+  if (kind === "site") {
+    const contract = assets.contracts.active.find((active) => active.id === id);
+    if (contract?.kind !== "hunt" || contract.cleared) return null;
+    const plan = engageEnemies(assets, own.flight, own.id, id, now);
+    let action = "Attack";
+    if (!plan) action = isDriveEngaged(own.flight, now) ? "Drive engaged" : assets.contracts.battle ? "On course" : "Not reachable";
+    const { site, waves, threat } = contract;
+    const isHere = findPlace(contract.stationId)!.systemId === system.id;
+    return {
+      name: "Riven raiders",
+      details: `${THREATS[threat - 1]!.name} threat · ${waves.length} waves${isHere ? ` · ${formatDistance(distance(here.position, site))}` : ""}`,
+      action,
+      arriveAt: plan && plan.assets.contracts.battle!.startAt,
+      order: () => orders.engage(id),
+    };
+  }
+
   if (kind === "ship") {
     const ship = ships[id];
     if (!ship) return null;
@@ -146,7 +166,7 @@ export function TargetPanel({ own, now }: { own: Ship; now: number }) {
           select(null);
         }}
       >
-        {action}
+        {arriveAt !== null && isFighting(own.battle, now) ? "Retreat and go" : action}
       </Button>
       <CloseButton label="Clear target" onClick={() => select(null)} />
     </Panel>

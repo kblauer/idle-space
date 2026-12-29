@@ -1,6 +1,7 @@
 import { Client, type Room } from "@colyseus/sdk";
 import {
   type Assets,
+  type BattleOrder,
   type Blueprint,
   type BlueprintList,
   type BlueprintResult,
@@ -27,6 +28,7 @@ interface SyncedShip {
   mining: string;
   model: ShipId;
   mounts: string;
+  battle: string;
 }
 
 interface SyncedState {
@@ -62,6 +64,11 @@ export const orders = {
   switchFactory: (order: SwitchOrder) => room?.send(MSG.switchFactory, order),
   refit: (fitting: readonly FittedModule[]) => room?.send(MSG.refit, fitting),
   tradeShip: (ship: ShipId) => room?.send(MSG.tradeShip, ship),
+  acceptContract: (id: string) => room?.send(MSG.acceptContract, id),
+  turnInContract: (id: string) => room?.send(MSG.turnInContract, id),
+  abandonContract: (id: string) => room?.send(MSG.abandonContract, id),
+  engage: (contractId: string) => room?.send(MSG.engage, contractId),
+  battle: (order: BattleOrder) => room?.send(MSG.battle, order),
   /** Ignored unless this pilot may debug. */
   debug: (order: DebugOrder) => room?.send(MSG.debug, order),
 };
@@ -155,12 +162,17 @@ async function play(joined: Room): Promise<number> {
 function readShips(state: SyncedState): Record<string, Ship> {
   const known = useGame.getState().ships;
   const ships: Record<string, Ship> = {};
-  state.ships?.forEach(({ name, flight, mining, model, mounts }, id) => {
+  state.ships?.forEach(({ name, flight, mining, model, mounts, battle }, id) => {
     const ship = known[id];
-    const source = flight + mining + model + mounts;
+    const source = flight + mining + model + mounts + battle;
     if (ship?.source === source && ship.name === name) ships[id] = ship;
     else {
-      const parsed = { flight: JSON.parse(flight), mining: JSON.parse(mining), mounts: JSON.parse(mounts) };
+      const parsed = {
+        flight: JSON.parse(flight),
+        mining: JSON.parse(mining),
+        mounts: JSON.parse(mounts),
+        battle: JSON.parse(battle),
+      };
       ships[id] = { id, name, model, ...parsed, source };
     }
   });

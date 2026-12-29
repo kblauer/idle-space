@@ -1,5 +1,6 @@
 import {
   canDock,
+  freightIn,
   type Cargo,
   SHIP_IDS,
   type ShipId,
@@ -34,11 +35,11 @@ export function Shipyard({ cargo, docked, now, online }: ShipyardProps) {
       </p>
       <ul className="modules">
         {SHIP_IDS.filter((id) => id !== assets.ship).map((id) => {
-          const { name, description, size, speed, hold, shield, price } = SHIPS[id];
+          const { name, description, size, speed, hold, shield, integrity, guns, price } = SHIPS[id];
           const difference = price - SHIPS[assets.ship].price;
           let action = difference > 0 ? `Buy for ${formatCredits(difference)}` : `Get ${formatCredits(-difference)} back`;
           if (!canDock(docked, size)) action = "No pad here is large enough";
-          else if (unitsIn(cargo) > hold) action = "Unload cargo first";
+          else if (unitsIn(cargo) + freightIn(assets) > hold) action = "Unload cargo first";
           return (
             <li key={id} className="ship-offer">
               <ShipIcon ship={id} />
@@ -46,7 +47,7 @@ export function Shipyard({ cargo, docked, now, online }: ShipyardProps) {
                 <strong>{name}</strong>
                 <p className="muted">{description}</p>
                 <p className="muted">
-                  {formatSpeed(speed)} · Hold {hold} · Shield {shield}
+                  {formatSpeed(speed)} · Hold {hold} · Hull {integrity} · Shield {shield} · Firepower {guns}
                 </p>
                 <Button
                   variant="primary"

@@ -61,6 +61,7 @@ describe.skipIf(!url)("PostgresPlayerStore", () => {
       ship: "halberd",
       fitting: [{ module: "cargoPod", x: 3, y: 5, turns: 0 }],
       stations: { haven: { storage: { steel: 1.5 }, factories: [{ layout: [] }], since: 5 } },
+      contracts: { active: [], taken: ["1:haven:hunt:0"], battle: null, repairedAt: 7 },
       revision: 2,
     };
     await store.save(id, newer);

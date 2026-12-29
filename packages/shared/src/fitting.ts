@@ -102,6 +102,10 @@ export interface ShipStats extends Drive {
   /** Each cycle adds one unit to the hold. */
   miningCycleMs: number;
   shield: number;
+  /** Damage that the hull takes when the shield is down. */
+  integrity: number;
+  /** How likely an ordinary shot misses the ship. Faster ships are harder to hit. */
+  evasion: number;
   firepower: number;
 }
 
@@ -124,15 +128,18 @@ export function statsOf({ ship, fitting }: Loadout): ShipStats {
   const type = SHIPS[ship];
   const effects = fitting.map(({ module }) => effectsIn(ship, module));
   const sum = (effect: keyof ModuleEffects) => effects.reduce((total, { [effect]: value = 0 }) => total + value, 0);
+  const speed = type.speed + sum("speed");
   return {
     size: type.size,
-    speed: type.speed + sum("speed"),
+    speed,
     // Without the errors of adding fractions.
     acceleration: Math.round((type.acceleration + sum("acceleration")) * 10) / 10,
     ftl: type.ftl + sum("ftl"),
     hold: type.hold + sum("hold"),
     miningCycleMs: Math.round(MINING_CYCLE_MS / (1 + sum("mining"))),
     shield: type.shield + sum("shield"),
-    firepower: sum("firepower"),
+    integrity: type.integrity,
+    evasion: Math.min(0.5, speed / 1_600),
+    firepower: type.guns + sum("firepower"),
   };
 }

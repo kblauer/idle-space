@@ -1,6 +1,7 @@
+import { holdSpace } from "./contracts";
 import { type Flight, parkedAt } from "./flight";
 import { statsOf } from "./fitting";
-import { addCargo, type Cargo, isItemId, type ItemId, unitsIn } from "./items";
+import { addCargo, type Cargo, isItemId, type ItemId } from "./items";
 import { leaveWork } from "./launch";
 import { type Assets, stopMining } from "./mining";
 import { holdingsOf, storageAt, updateHoldings } from "./station";
@@ -77,7 +78,7 @@ export function debug(
         return { assets: updateHoldings(assets, stationId, now, { storage }) };
       }
       const stopped = stopMining(assets, now);
-      const room = Math.max(0, statsOf(assets).hold - unitsIn(stopped.cargo));
+      const room = Math.max(0, holdSpace(stopped, now));
       return { assets: { ...stopped, cargo: adjust(stopped.cargo, item, Math.min(amount, room)) } };
     }
     case "teleport":

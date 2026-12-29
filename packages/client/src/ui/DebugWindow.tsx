@@ -18,6 +18,7 @@ import {
   MINERAL_IDS,
   type Place,
   rockReach,
+  isOpenEnded,
   sampleFlight,
   type Station,
   statsOf,
@@ -67,7 +68,7 @@ function Telemetry({ own, now }: { own: Ship; now: number }) {
   );
   const last = flight.legs.at(-1)!;
   const end = sampleFlight(flight, last.arriveAt);
-  const travelling = !arrived && leg.mode !== "helm";
+  const travelling = !arrived && !isOpenEnded(leg);
   return (
     <>
       <Section title="Position" aside={system.name}>

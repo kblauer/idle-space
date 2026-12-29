@@ -1,4 +1,5 @@
 import { type Rock, findRock } from "./asteroids";
+import { type ContractBook, freightIn } from "./contracts";
 import { type Loadout, MINING_CYCLE_MS, statsOf } from "./fitting";
 import { type Cargo, takeCargo, unitsIn, valueOf } from "./items";
 import type { Holdings } from "./station";
@@ -22,9 +23,18 @@ export interface Assets extends Loadout {
   mining: MiningJob | null;
   /** By station id. Stations where the pilot owns nothing are missing. */
   stations: Readonly<Record<string, Holdings>>;
+  contracts: ContractBook;
 }
 
-export const NO_ASSETS: Assets = { credits: 0, cargo: {}, mining: null, ship: "wayfarer", fitting: [], stations: {} };
+export const NO_ASSETS: Assets = {
+  credits: 0,
+  cargo: {},
+  mining: null,
+  ship: "wayfarer",
+  fitting: [],
+  stations: {},
+  contracts: { active: [], taken: [], battle: null, repairedAt: 0 },
+};
 
 /** With a fraction for the cycle that has begun. */
 export function miningCycles({ startAt, endAt, cycleMs = MINING_CYCLE_MS }: MiningJob, now: number): number {
@@ -66,7 +76,7 @@ export function startMining(assets: Assets, rock: Rock, startAt: number, now: nu
   if (mining?.rockId === rock.id && now < mining.endAt) return null;
   const stopped = stopMining(assets, now);
   const { hold, miningCycleMs: cycleMs } = statsOf(assets);
-  const space = hold - unitsIn(stopped.cargo);
+  const space = hold - unitsIn(stopped.cargo) - freightIn(assets);
   if (space <= 0) return null;
   return { ...stopped, mining: { rockId: rock.id, startAt, endAt: startAt + space * cycleMs, cycleMs } };
 }

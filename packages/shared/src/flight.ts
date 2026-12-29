@@ -1,5 +1,6 @@
 import { type Rock, rockReach, rocksOf } from "./asteroids";
 import { BASE_DRIVE, type Drive } from "./fitting";
+import { hash } from "./random";
 import { berthAt, isFree, isInside, PADS, SHIP_SIZES, type ShipSize, wayIn } from "./stationLayout";
 import {
   findPlace,
@@ -29,6 +30,9 @@ const BRAKE_MS = 3_600;
 
 /** Approaching ships stop this far from each other, plus their own length. */
 const APPROACH_GAP = 110;
+/** In metres per second, for all ships. */
+const PATROL_SPEED = 130;
+
 /** Mining works up to this far from a rock's surface. */
 const MINING_RANGE = 1_000;
 /** Distance to the surface at which the autopilot stops to mine. */
@@ -62,7 +66,19 @@ export interface DriftLeg {
   speed?: number;
 }
 
-export type Leg = PathLeg | DriftLeg;
+/** Circles at a site where there is something to fight. Open-ended, like `helm`. */
+export interface PatrolLeg {
+  mode: "patrol";
+  systemId: string;
+  center: Vec3;
+  radius: number;
+  /** Where on the circle it begins, in radians. */
+  angle: number;
+  departAt: number;
+  arriveAt: number;
+}
+
+export type Leg = PathLeg | DriftLeg | PatrolLeg;
 
 /**
  * Everything a ship will do until its next order, as a pure function of time.
@@ -98,6 +114,8 @@ export function sampleFlight(flight: Flight, now: number): FlightSample {
 
   if ("from" in leg) return { ...common, ...drift(leg, now), heading: leg.heading };
 
+  if (leg.mode === "patrol") return { ...common, ...patrol(leg, now) };
+
   const { position, heading, speed } = followPath(leg, progress);
   const place = arrived ? findPlace(flight.destinationId) : undefined;
   return {
@@ -108,10 +126,15 @@ export function sampleFlight(flight: Flight, now: number): FlightSample {
   };
 }
 
-/** Manual flights never arrive. */
+/** Manual flights and patrols never arrive. */
 export function hasArrived(flight: Flight, now: number): boolean {
   const last = flight.legs.at(-1)!;
-  return last.mode !== "helm" && now >= last.arriveAt;
+  return !isOpenEnded(last) && now >= last.arriveAt;
+}
+
+/** Whether it lasts until the next order. */
+export function isOpenEnded({ mode }: Leg): boolean {
+  return mode === "helm" || mode === "patrol";
 }
 
 /** The station a ship is docked at, if any. */
@@ -174,6 +197,18 @@ function drift(leg: DriftLeg, now: number): { position: Vec3; velocity: Vec3 } {
   return {
     position: add(leg.from, add(scale(target, seconds), scale(excess, HELM_RESPONSE_S * (1 - decay)))),
     velocity: add(target, scale(excess, decay)),
+  };
+}
+
+function patrol({ center, radius, angle, departAt }: PatrolLeg, now: number) {
+  const seconds = Math.max(0, now - departAt) / 1000;
+  const decay = Math.exp(-seconds / HELM_RESPONSE_S);
+  const at = angle + (PATROL_SPEED * (seconds - HELM_RESPONSE_S * (1 - decay))) / radius;
+  const heading = { x: -Math.sin(at), y: 0, z: Math.cos(at) };
+  return {
+    position: add(center, { x: Math.cos(at) * radius, y: 0, z: Math.sin(at) * radius }),
+    velocity: scale(heading, PATROL_SPEED * (1 - decay)),
+    heading,
   };
 }
 
@@ -344,6 +379,31 @@ export function planMining(
   return { flight: trip, startAt: trip.legs.at(-1)!.arriveAt };
 }
 
+/**
+ * Flies to a site and circles there: the same flight if the ship already does. It is there at `startAt`. Null when a
+ * drive is engaged or the site is in another system.
+ */
+export function planPatrol(
+  flight: Flight,
+  shipId: string,
+  systemId: string,
+  site: Vec3,
+  now: number,
+  drive = BASE_DRIVE,
+): { flight: Flight; startAt: number } | null {
+  const here = sampleFlight(flight, now);
+  if (here.systemId !== systemId || isDriveEngaged(flight, now)) return null;
+  // Ships at the same site have different circles.
+  const seed = hash(shipId);
+  const center = add(site, { x: 0, y: ((seed % 5) - 2) * 80, z: 0 });
+  const radius = 900 + (Math.floor(seed / 5) % 6) * 170;
+  if (here.leg.mode === "patrol" && distance(here.leg.center, center) < 1) return { flight, startAt: now };
+  const plan = new Planner(flight, now, drive);
+  plan.patrol(center, radius);
+  const trip = plan.finish(null);
+  return { flight: trip, startAt: trip.legs.at(-1)!.departAt };
+}
+
 /** Leaves the station and waits in front of the entrance. */
 export function planUndock(flight: Flight, now: number, drive = BASE_DRIVE): Flight | null {
   if (!dockedAt(flight, now)) return null;
@@ -413,6 +473,15 @@ class Planner {
     this.drift("spoolFtl", FTL_SPOOL_MS / this.drive.ftl, this.routeTo(target)[0]!);
     this.follow("ftl", this.routeTo(target), (total) => ftlDurationMs(total) / this.drive.ftl);
     if (dock) this.impulse(dockingPath(dock, spot));
+  }
+
+  /** Enters the circle in the direction in which it arrives. */
+  patrol(center: Vec3, radius: number): void {
+    const { x, z } = sub(center, this.position);
+    const angle = Math.atan2(-x, z);
+    this.flyTo(add(center, { x: Math.cos(angle) * radius, y: 0, z: Math.sin(angle) * radius }));
+    const common = { systemId: this.system.id, departAt: this.time, arriveAt: this.time };
+    this.legs.push({ mode: "patrol", center, radius, angle, ...common });
   }
 
   warpTo(target: StarSystem, spot: Vec3): void {

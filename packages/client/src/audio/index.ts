@@ -1,4 +1,4 @@
-import { deployedMiners, dockedAt, isDriveEngaged, isMining, length, miningCycles, statsOf } from "@idle/shared";
+import { battleAt, type BattleEvent, CHARGE_MS, deployedMiners, dockedAt, isDriveEngaged, isFighting, isMining, length, miningCycles, statsOf } from "@idle/shared";
 import { type Ship, useGame } from "../net/store";
 import { frame } from "../scene/frame";
 import { useUi } from "../ui/state";
@@ -98,6 +98,7 @@ function mood(): Mood {
   const flight = ownShip()?.flight;
   if (flight && isDriveEngaged(flight, frame.now)) return { systemId, scene: "drive" };
   if (useUi.getState().factory) return { systemId, scene: "factory" };
+  if (isFighting(ownShip()?.battle, frame.now)) return { systemId, scene: "battle" };
   return { systemId, scene: flight && dockedAt(flight, frame.now) ? "station" : "space" };
 }
 
@@ -135,12 +136,13 @@ function followShip(): HumLevels {
     units: job ? Math.floor(miningCycles(job, now)) : 0,
     fired: deployedMiners(useGame.getState().assets).filter(({ launchAt }) => now >= launchAt).length,
   };
+  followBattle(ship, now);
   if (last) playChanges(last, moment, !!ship.mining && now >= ship.mining.endAt);
   last = moment;
 
   const speed = Math.min(1, length(velocity) / statsOf(useGame.getState().assets).speed);
   const throttle = mode === "helm" ? useUi.getState().throttle : speed;
-  const engines = mode === "impulse" || mode === "helm" || mode === "brake";
+  const engines = mode === "impulse" || mode === "helm" || mode === "brake" || mode === "patrol";
   return {
     idle: moment.docked ? 0 : 1,
     thrust: engines ? (speed + throttle) / 2 : 0,
@@ -150,6 +152,32 @@ function followShip(): HumLevels {
     warp,
     laser: job ? 1 : 0,
   };
+}
+
+const SHOTS = { guns: "guns", autocannon: "guns", railgun: "railgun", plasmaLance: "plasma" } as const;
+
+/** Up to when the sounds of the battle were played. */
+let heardUntil = 0;
+
+function followBattle({ battle }: Ship, now: number): void {
+  const since = Math.max(heardUntil, now - 500);
+  heardUntil = now;
+  if (!battle || now < battle.startAt) return;
+  const state = battleAt(battle, now);
+  const isNew = (at: number) => at > since && at <= now;
+  for (const event of state.events) if (isNew(event.at)) play(soundOf(event));
+  if (state.enemies.some(({ spawnAt }) => isNew(spawnAt))) play("alarm");
+  for (const { chargedAt, destroyedAt, type } of state.enemies) {
+    if (destroyedAt !== null && isNew(destroyedAt)) play(type === "gnat" || type === "talon" ? "burst" : "explosion");
+    if (chargedAt !== null && isNew(chargedAt - CHARGE_MS)) play("charge");
+  }
+  if (isNew(state.overAt)) play(state.result === "won" ? "victory" : "defeat");
+}
+
+function soundOf(event: BattleEvent): Effect {
+  if (event.kind === "shot") return SHOTS[event.weapon];
+  if (event.kind === "pulse") return "pulse";
+  return event.heavy ? "heavyHit" : event.hit ? "hit" : "miss";
 }
 
 function playChanges(before: Moment, after: Moment, full: boolean): void {

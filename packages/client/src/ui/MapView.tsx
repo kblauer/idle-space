@@ -8,10 +8,11 @@ import {
   sampleFlight,
   type StarSystem,
   SYSTEMS,
+  THREATS,
   type Vec3,
 } from "@idle/shared";
 import { type PointerEvent, useRef, useState } from "react";
-import type { Ship } from "../net/store";
+import { type Ship, useGame } from "../net/store";
 import { useSystemId } from "../scene/frame";
 import { Button, Segmented } from "./kit/Button";
 import { Actions } from "./kit/display";
@@ -53,6 +54,7 @@ export function MapView({ own, now }: { own: Ship; now: number }) {
 
 /** Orbits are on a logarithmic scale: the outermost is often 15 times as wide as the innermost. */
 function SystemChart({ system, here }: { system: StarSystem; here: Vec3 }) {
+  const contracts = useGame((state) => state.assets.contracts.active);
   const orbiting = system.places.filter((place) => place.kind === "planet" || place.kind === "asteroids");
   const orbits = orbiting.map((place) => length(place.position));
   const [min, max] = [Math.min(...orbits), Math.max(...orbits)];
@@ -93,6 +95,23 @@ function SystemChart({ system, here }: { system: StarSystem; here: Vec3 }) {
           here={isNear && place === nearest}
         />
       ))}
+      {contracts.map(
+        (contract) =>
+          contract.kind === "hunt" &&
+          !contract.cleared &&
+          findPlace(contract.stationId)!.systemId === system.id && (
+            <ChartButton
+              key={contract.id}
+              at={project(contract.site)}
+              id={contract.id}
+              name={`${THREATS[contract.threat - 1]!.name} threat`}
+              icon="site"
+              color="#ff6b57"
+              here={false}
+              onClick={() => select({ kind: "site", id: contract.id })}
+            />
+          ),
+      )}
       {!isNear && (
         <span className="chart-item here" style={{ left: `${at.x}%`, top: `${at.y}%` }}>
           <i className="icon icon-ship" />

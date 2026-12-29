@@ -18,6 +18,10 @@ export interface ShipType {
   ftl: number;
   hold: number;
   shield: number;
+  /** Damage that the hull takes before the ship has to give up a battle. */
+  integrity: number;
+  /** Firepower of the guns that are part of the ship. */
+  guns: number;
   /** How much of what an engine module promises reaches a ship of this mass. */
   thrust: number;
   /**
@@ -38,6 +42,8 @@ export const SHIPS: Readonly<Record<ShipId, ShipType>> = {
     ftl: 1,
     hold: 100,
     shield: 0,
+    integrity: 250,
+    guns: 14,
     thrust: 1,
     hull: [
       "......T......",
@@ -67,6 +73,8 @@ export const SHIPS: Readonly<Record<ShipId, ShipType>> = {
     ftl: 0.95,
     hold: 400,
     shield: 200,
+    integrity: 700,
+    guns: 40,
     thrust: 0.6,
     hull: [
       "......#####......",
@@ -102,6 +110,8 @@ export const SHIPS: Readonly<Record<ShipId, ShipType>> = {
     ftl: 0.85,
     hold: 1_500,
     shield: 1_000,
+    integrity: 2_000,
+    guns: 110,
     thrust: 0.4,
     hull: [
       "....###.......###....",

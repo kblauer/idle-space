@@ -1,7 +1,8 @@
-import { dockedAt, type HelmOrder, isDriveEngaged, length, statsOf, type Vec3 } from "@idle/shared";
+import { dockedAt, type HelmOrder, isDriveEngaged, isFighting, length, statsOf, type Vec3 } from "@idle/shared";
 import { orders } from "../net/connection";
 import { serverNow, type Ship, useGame } from "../net/store";
 import { frame } from "../scene/frame";
+import { focusNext } from "./BattlePanel";
 import { type Action, actionOfKey } from "./bindings";
 import { useUi } from "./state";
 import { closeWindow, toggleWindow, useWindows } from "./windows";
@@ -29,7 +30,7 @@ export const stick = { x: 0, y: 0 };
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
 
 export function canSteer(ship: Ship, now: number): boolean {
-  return !dockedAt(ship.flight, now) && !isDriveEngaged(ship.flight, now);
+  return !dockedAt(ship.flight, now) && !isDriveEngaged(ship.flight, now) && !isFighting(ship.battle, now);
 }
 
 export function takeHelm(): void {
@@ -125,6 +126,10 @@ export function listenToKeys(): () => void {
     event.preventDefault();
     if (action === "map") {
       if (!event.repeat) toggleWindow("map");
+    } else if (action === "focus") {
+      if (!event.repeat) focusNext();
+    } else if (action === "overcharge" || action === "brace" || action === "pulse") {
+      if (!event.repeat) orders.battle({ kind: action });
     } else if (action === "stop") {
       if (helm) useUi.setState({ throttle: 0 });
     } else {

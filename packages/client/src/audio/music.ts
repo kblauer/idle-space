@@ -3,7 +3,7 @@ import { type Mixer, tone } from "./mixer";
 
 export interface Mood {
   systemId: string;
-  scene: "space" | "station" | "factory" | "drive";
+  scene: "space" | "station" | "factory" | "drive" | "battle";
 }
 
 interface Key {
@@ -41,6 +41,7 @@ const SCENES: Record<Mood["scene"], { melody: number; pulse: number; brightness:
   space: { melody: 0.6, pulse: 0.2, brightness: 850 },
   station: { melody: 0.8, pulse: 0.35, brightness: 1_100 },
   factory: { melody: 0.45, pulse: 0.9, brightness: 1_000 },
+  battle: { melody: 0.15, pulse: 1, brightness: 1_500 },
   drive: { melody: 0, pulse: 1, brightness: 1_600 },
 };
 

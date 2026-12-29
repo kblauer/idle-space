@@ -1,4 +1,4 @@
-import { findRock, findSystem, MINERALS, type Place, sampleFlight } from "@idle/shared";
+import { findPlace, findRock, findSystem, MINERALS, type Place, sampleFlight, THREATS } from "@idle/shared";
 import { useEffect, useRef } from "react";
 import { type Ship, useGame } from "../net/store";
 import { frame, useSystemId } from "../scene/frame";
@@ -19,6 +19,7 @@ export function Markers() {
         <PlaceMarker key={place.id} place={place} />
       ))}
       {Object.values(ships).map((ship) => ship.id !== playerId && <ShipMarker key={ship.id} ship={ship} />)}
+      <SiteMarkers systemId={system.id} />
       <RockMarker />
     </div>
   );
@@ -39,6 +40,28 @@ function RockMarker() {
       priority={0}
       position={() => (rock.systemId === frame.own.systemId && !frame.indoors ? rock.position : null)}
     />
+  );
+}
+
+/** Where the enemies of the pilot's contracts are. */
+function SiteMarkers({ systemId }: { systemId: string }) {
+  const { active, battle } = useGame((state) => state.assets.contracts);
+  return active.map(
+    (contract) =>
+      contract.kind === "hunt" &&
+      !contract.cleared &&
+      contract.id !== battle?.contractId &&
+      findPlace(contract.stationId)!.systemId === systemId && (
+        <MarkerButton
+          key={contract.id}
+          selection={{ kind: "site", id: contract.id }}
+          icon="site"
+          name={`${THREATS[contract.threat - 1]!.name} threat`}
+          radius={0}
+          priority={1}
+          position={() => (frame.indoors ? null : contract.site)}
+        />
+      ),
   );
 }
 

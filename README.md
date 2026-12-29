@@ -37,7 +37,8 @@ PostgreSQL store tests are skipped unless `TEST_DATABASE_URL` points to a migrat
   position is calculated from it, so trips continue while a pilot is offline and need no server ticks. Manual
   flying works the same way: each helm order starts a new leg. Mining is stored as a rock with a start and an end.
   A factory is a network of steady rates, which only change when the storage runs out of something. Auto-miners add
-  steady rates to the storage of their station.
+  steady rates to the storage of their station. A battle is stored as the enemies, the ship and the pilot's commands,
+  and both sides work out the same fight from those.
 - **Real scale.** Positions and sizes are in metres, and a system has its star at the origin. Ships are 34 to
   160 m long, stations 2 to 9 km across, and planets thousands of kilometres.
 - **Generated worlds are seeded.** Systems, stations, asteroid belts and their rocks are random, but come out the same on
@@ -61,7 +62,7 @@ The galaxy has 64 systems: four that were made by hand, and those that `packages
 them. On the map, drag to move the galaxy, and scroll or pinch to zoom.
 
 Drag to look around, and scroll or pinch to zoom. Click anything in view, or open the map (`M`), to choose a target.
-At the helm, `W`/`S` set the throttle, `A`/`D` and the arrow keys steer, and `X` cuts the throttle. Keys can be
+In a fight, `1` to `3` use the abilities and `F` picks the next enemy. At the helm, `W`/`S` set the throttle, `A`/`D` and the arrow keys steer, and `X` cuts the throttle. Keys can be
 changed under **Settings** and are saved in the browser.
 
 ## Stations
@@ -108,6 +109,38 @@ Every system has one to four asteroid belts. Point at an asteroid to see its min
 autopilot flies there first if it is more than 1 km away. Each cycle of 6 s adds one unit to the hold, which has room
 for 100 in the smallest ship. Mining goes on while the pilot is offline, until the hold is full or the ship is ordered elsewhere. Every station
 buys everything under **Sell**. Minerals have fixed prices, and each production step adds 20% to the value of what goes in.
+
+## Contracts
+
+While docked, **Contracts** lists what the station offers. Every station has its own list, which changes every 20 minutes.
+A pilot can have 5 contracts at a time, and can abandon them for free.
+
+| Kind | Task | Reward depends on |
+|---|---|---|
+| Extermination | Destroy 2 to 6 waves of enemies at a site in the same system, then report back to the station | The threat, from 1 to 8 |
+| Hauling | Bring freight to another station, usually in another system | Units and distance |
+
+Freight takes up space in the hold and cannot be sold. Every list has an extermination contract that the smallest ship can
+win without modules, and a hauling contract of at most 10 units to a station where all ships can dock. The rules are in
+`packages/shared/src/contracts.ts`.
+
+## Combat
+
+**Set waypoint** shows the site, and **Attack** sends the ship there. It fights by itself, also while the pilot is offline,
+but a pilot who helps can win against stronger enemies:
+
+- **Focus**: click an enemy to make all weapons fire at it. Otherwise they spread their fire.
+- **Overcharge**: weapons deal double damage for 5 s.
+- **Brace**: the ship takes 80% less damage for 3 s. Best against heavy shots, which large enemies charge for 3 s.
+- **Ion pulse**: stuns all enemies for 3 s and interrupts heavy shots. Enemies that charge take more damage meanwhile.
+
+All ships have a hull and guns of their own. Shields, weapons and engine modules add to that, because faster ships are harder
+to hit. A ship that loses or retreats keeps its contract and only needs a minute for repairs. The list of contracts shows how
+a fight would go for the current ship.
+
+The rules are in `packages/shared/src/battle.ts` and the enemies in `enemies.ts`. Tests there play the fights with typical
+ships, so run them after changing a number. Where enemies fly is only decoration, which clients work out themselves in
+`packages/client/src/scene/battle`.
 
 ## Auto-miners
 
@@ -179,11 +212,11 @@ rates.
 
 ## Ships
 
-| Ship | Price | Pad | Top speed | Hold | Shield | Squares for modules |
-|---|---|---|---|---|---|---|
-| Wayfarer | Every pilot begins with one | Small | 400 m/s | 100 | None | 98 |
-| Halberd | 50,000 cr | Medium | 320 m/s | 400 | 200 | 195 |
-| Colossus | 400,000 cr | Large | 240 m/s | 1,500 | 1,000 | 387 |
+| Ship | Price | Pad | Top speed | Hold | Hull | Guns | Shield | Squares for modules |
+|---|---|---|---|---|---|---|---|---|
+| Wayfarer | Every pilot begins with one | Small | 400 m/s | 100 | 250 | 14 | None | 98 |
+| Halberd | 50,000 cr | Medium | 320 m/s | 400 | 700 | 40 | 200 | 195 |
+| Colossus | 400,000 cr | Large | 240 m/s | 1,500 | 2,000 | 110 | 1,000 | 387 |
 
 While docked, **Ship** has a list of the others. A pilot has one ship at a time: buying another one costs the difference,
 and going back to a cheaper one pays it back. The modules stay in the station's storage. Heavier ships get less out of each
@@ -196,8 +229,7 @@ each model fits on its pad and carries its weapons where its grid has hardpoints
 
 **Ship** shows the ship from above with its grid. Modules come from the storage of the station where the ship is docked.
 Engines only fit the engine bays, weapons and mining lasers must cover a hardpoint, and all others go into the hull. What
-is on the hardpoints can be seen on the ship, by everyone. Shields and weapons only have numbers so far, because there is
-no combat yet.
+is on the hardpoints can be seen on the ship, by everyone.
 
 ## Deploy to Railway
 

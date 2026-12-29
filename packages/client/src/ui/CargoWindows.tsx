@@ -1,5 +1,6 @@
 import {
   type Cargo,
+  freightIn,
   isMinerId,
   ITEM_IDS,
   type ItemId,
@@ -11,7 +12,7 @@ import {
 } from "@idle/shared";
 import { useState } from "react";
 import { orders } from "../net/connection";
-import type { Ship } from "../net/store";
+import { type Ship, useGame } from "../net/store";
 import { formatCredits } from "./format";
 import { ItemName } from "./ItemName";
 import { Button } from "./kit/Button";
@@ -32,7 +33,8 @@ interface CargoWindowProps {
 
 export function CargoWindow({ cargo, hold, own, now, online }: CargoWindowProps) {
   const [chosen, setChosen] = useState<MinerId | null>(null);
-  const used = unitsIn(cargo);
+  const freight = useGame((state) => freightIn(state.assets));
+  const used = unitsIn(cargo) + freight;
   return (
     <Window id="cargo" title="Cargo">
       <p>
@@ -42,8 +44,9 @@ export function CargoWindow({ cargo, hold, own, now, online }: CargoWindowProps)
         units{used >= hold && " · hold full"}
       </p>
       <Meter value={used} max={hold} label="Hold" />
-      {used === 0 ? (
-        <p className="muted">The hold is empty. Fly to an asteroid belt and choose an asteroid to mine it.</p>
+      {freight > 0 && <p className="muted">{freight} units are freight for contracts.</p>}
+      {unitsIn(cargo) === 0 ? (
+        <p className="muted">{freight > 0 ? "There is nothing else in the hold." : "The hold is empty."} Fly to an asteroid belt and choose an asteroid to mine it.</p>
       ) : (
         <Table columns={["Item", "Units", "Value"]}>
           {contentsOf(cargo).map(({ id, units }) => (
