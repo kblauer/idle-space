@@ -328,7 +328,7 @@ export function FactoryView({ stationId, index, docked, now, online }: FactoryVi
             <ToolButton key={id} id={id} label={MACHINES[id].name} price={MACHINES[id].price} tool={tool} onChoose={chooseTool} />
           ))}
           <ToolButton id="erase" label="Erase" tool={tool} onChoose={chooseTool} />
-          <button type="button" onClick={() => rotate()}>
+          <button type="button" className="rotate" onClick={() => rotate()}>
             Rotate {tool !== "select" && ["→", "↓", "←", "↑"][direction]} <Key name="R" />
           </button>
         </div>

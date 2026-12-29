@@ -775,6 +775,7 @@ select {
 .floor-area {
   flex: 1;
   min-height: 0;
+  container-type: size;
   overflow: auto;
   display: flex;
 }
@@ -783,7 +784,7 @@ select {
   /* Fills the area, but squares stay large enough to touch. */
   flex: none;
   margin: auto;
-  width: max(600px, min(100%, 140vh * 0.7));
+  width: max(600px, min(100cqw, 100cqh * 20 / 14));
   background: #0b1020;
   border-radius: 6px;
   user-select: none;
@@ -1132,13 +1133,30 @@ select {
   fill: #58d68d;
 }
 
+/* Always as high, so that the floor stays where it is. */
 .factory-bottom {
   flex: none;
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template: minmax(0, 1fr) / repeat(2, minmax(0, 1fr));
   gap: 8px;
-  max-height: 40%;
+  height: min(150px, 34dvh);
+}
+
+.factory-bottom > .panel {
+  display: flex;
+  flex-direction: column;
   overflow-y: auto;
+}
+
+.factory-bottom .actions {
+  flex: none;
+  margin-top: auto;
+  padding-top: 6px;
+}
+
+/* Has room for the arrow, so that the buttons do not wrap differently. */
+.rotate {
+  min-width: 118px;
 }
 
 .factory-bottom p {
@@ -1422,6 +1440,15 @@ select {
 
 /* More menu items than fit on a phone in landscape. The hints would be cut off. */
 @media (max-height: 560px) {
+  .tools {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+  }
+
+  .factory-bottom {
+    height: 26dvh;
+  }
+
   .menu {
     overflow-y: auto;
   }
@@ -1439,7 +1466,8 @@ select {
   }
 
   .factory-bottom {
-    grid-template-columns: minmax(0, 1fr);
+    grid-template: repeat(2, minmax(0, 1fr)) / minmax(0, 1fr);
+    height: min(290px, 40dvh);
   }
 
   .recipe-columns {
