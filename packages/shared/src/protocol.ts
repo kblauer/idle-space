@@ -28,6 +28,8 @@ export const MSG = {
   design: "design",
   /** Client -> server. Payload: all `FittedModule`s that the ship should have. New ones come from the storage. */
   refit: "refit",
+  /** Client -> server. Payload: `DebugOrder`. Ignored unless the pilot may debug. */
+  debug: "debug",
   /** Client -> server. Cancels the trip and brakes, or stops mining. Ignored once a drive is engaged. */
   stop: "stop",
   /** Client -> server. Leaves the station and waits outside its entrance. */
@@ -111,6 +113,8 @@ export interface Account {
   /** The ways to sign in that this server offers. */
   google: boolean;
   guest: boolean;
+  /** Whether the user may use the debug window. The server checks every order again. */
+  debug: boolean;
 }
 
 export const NAME_MAX = 16;

@@ -6,9 +6,6 @@ export interface Selection {
   id: string;
 }
 
-/** What the menu opens. One at a time. */
-export type MenuItem = "map" | "cargo" | "sell" | "station" | "ship" | "pilots" | "settings" | "account";
-
 /** One of the pilot's factories. */
 export interface FactoryRef {
   stationId: string;
@@ -25,7 +22,6 @@ export interface Hover {
 interface UiState {
   selection: Selection | null;
   hover: Hover | null;
-  open: MenuItem | null;
   /** The factory being designed. Covers everything else. */
   factory: FactoryRef | null;
   /** Whether the pilot steers by hand. */
@@ -37,7 +33,6 @@ interface UiState {
 export const useUi = create<UiState>()(() => ({
   selection: null,
   hover: null,
-  open: null,
   factory: null,
   helm: false,
   throttle: 0,
@@ -45,12 +40,4 @@ export const useUi = create<UiState>()(() => ({
 
 export function select(selection: Selection | null): void {
   useUi.setState({ selection });
-}
-
-export function toggleMenu(item: MenuItem): void {
-  useUi.setState(({ open }) => ({ open: open === item ? null : item }));
-}
-
-export function closeMenu(): void {
-  useUi.setState({ open: null });
 }

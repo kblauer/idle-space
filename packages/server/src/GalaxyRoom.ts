@@ -5,6 +5,7 @@ import {
   type BlueprintResult,
   buyFactory,
   CLOSE_REPLACED,
+  debug,
   designFactory,
   dockedAt,
   findPlace,
@@ -16,6 +17,7 @@ import {
   parkedAt,
   parseBlueprint,
   parseCargo,
+  parseDebugOrder,
   parseDesignOrder,
   parseFitting,
   parseHelmOrder,
@@ -38,7 +40,7 @@ import {
   storeCargo,
   type Welcome,
 } from "@idle/shared";
-import type { Auth } from "./auth";
+import type { Auth, User } from "./auth";
 import { GalaxyState, ShipState } from "./state";
 import type { PlayerRecord, PlayerStore } from "./store";
 
@@ -58,10 +60,17 @@ interface Pilot {
   client: Client | null;
   helmSavedAt: number;
   designedAt: number;
+  mayDebug: boolean;
 }
 
 /** What an order changes. */
 type Change = Partial<Pick<Pilot, "flight" | "assets">>;
+
+/** What a connection was let in with. */
+interface Entry {
+  player: PlayerRecord;
+  mayDebug: boolean;
+}
 
 interface GalaxyOptions {
   store: PlayerStore;
@@ -118,6 +127,10 @@ export class GalaxyRoom extends Room<{ state: GalaxyState }> {
       const plan = rock && planMining(flight, rock, now, statsOf(assets.fitting));
       const next = plan && startMining(assets, rock, plan.startAt, now);
       return next ? { flight: plan.flight, assets: next } : null;
+    });
+    this.onOrder(MSG.debug, ({ id, assets, mayDebug }, now, payload) => {
+      const order = mayDebug && parseDebugOrder(payload);
+      return order ? debug(order, id, assets, now) : null;
     });
     this.onStationOrder(MSG.sell, ({ assets }, _station, now, payload) => {
       const cargo = parseCargo(payload);
@@ -187,21 +200,22 @@ export class GalaxyRoom extends Room<{ state: GalaxyState }> {
     });
   }
 
-  override async onAuth(_client: Client, _options: unknown, { headers }: AuthContext): Promise<PlayerRecord> {
+  override async onAuth(_client: Client, _options: unknown, { headers }: AuthContext): Promise<Entry> {
+    let user: User | null;
     let player: PlayerRecord | null;
     try {
-      const userId = await this.auth.userIdOf(headers);
-      player = userId ? await this.store.load(userId) : null;
+      user = await this.auth.userOf(headers);
+      player = user && (await this.store.load(user.id));
     } catch (error) {
       // Database errors contain queries and values, so clients only get a generic message.
       console.error("Could not load pilot", error);
       throw new ServerError(503, "Could not load pilot");
     }
-    if (!player) throw new ServerError(401, "Sign in and choose a username first");
-    return player;
+    if (!user || !player) throw new ServerError(401, "Sign in and choose a username first");
+    return { player, mayDebug: user.debug };
   }
 
-  override onJoin(client: Client, _options: unknown, player: PlayerRecord) {
+  override onJoin(client: Client, _options: unknown, { player, mayDebug }: Entry) {
     const now = Date.now();
     client.userData = { playerId: player.id };
     let pilot = this.pilots.get(player.id);
@@ -209,11 +223,12 @@ export class GalaxyRoom extends Room<{ state: GalaxyState }> {
       const { id, name, credits, cargo, mining, fitting, stations, revision } = player;
       const assets: Assets = { credits, cargo, mining, fitting, stations };
       const flight = player.flight ?? parkedAt(findPlace(START_STATION_ID)!, id, now);
-      pilot = { id, name, flight, assets, revision, client: null, helmSavedAt: 0, designedAt: 0 };
+      pilot = { id, name, flight, assets, revision, client: null, helmSavedAt: 0, designedAt: 0, mayDebug };
       this.pilots.set(id, pilot);
     }
     const previous = pilot.client;
     pilot.client = client;
+    pilot.mayDebug = mayDebug;
     // Same pilot, newer connection: keep the live ship and hand over control.
     previous?.leave(CLOSE_REPLACED, "Connected from another tab or device");
     pilot.flight = releaseHelm(pilot.flight, now);

@@ -3,7 +3,8 @@ import { orders } from "../net/connection";
 import { serverNow, type Ship, useGame } from "../net/store";
 import { frame } from "../scene/frame";
 import { type Action, actionOfKey } from "./bindings";
-import { toggleMenu, useUi } from "./state";
+import { useUi } from "./state";
+import { closeWindow, toggleWindow, useWindows } from "./windows";
 
 /** Radians per second at full deflection. */
 const TURN_RATE = 0.9;
@@ -106,13 +107,16 @@ export function listenToKeys(): () => void {
     if (event.ctrlKey || event.metaKey || event.altKey) return;
     // The browser closes it with Escape. It may not have the focus, so it cannot keep the keys to itself.
     if (document.querySelector("dialog:modal")) return;
-    const { open, helm, factory } = useUi.getState();
+    const { helm, factory } = useUi.getState();
     if (event.code === "Escape") {
-      useUi.setState(factory ? { factory: null } : open ? { open: null } : { selection: null });
+      const front = useWindows.getState().open.at(-1);
+      if (factory) useUi.setState({ factory: null });
+      else if (front) closeWindow(front);
+      else useUi.setState({ selection: null });
       return;
     }
     const action = actionOfKey(event.code);
-    if (!action || factory || open === "settings" || open === "ship" || (open === "map" && action !== "map")) return;
+    if (!action || factory) return;
     // The throttle slider handles arrow keys itself, and other fields need all keys.
     if (event.target instanceof HTMLSelectElement) return;
     if (event.target instanceof HTMLInputElement && (event.target.type !== "range" || event.code.startsWith("Arrow"))) {
@@ -120,7 +124,7 @@ export function listenToKeys(): () => void {
     }
     event.preventDefault();
     if (action === "map") {
-      if (!event.repeat) toggleMenu("map");
+      if (!event.repeat) toggleWindow("map");
     } else if (action === "stop") {
       if (helm) useUi.setState({ throttle: 0 });
     } else {
@@ -131,7 +135,8 @@ export function listenToKeys(): () => void {
   const up = (event: KeyboardEvent) => {
     pressed.delete(event.code);
     // Space would also click the focused button, if it is used for flying.
-    if (event.code === "Space" && !useUi.getState().open && actionOfKey("Space")) event.preventDefault();
+    const inWindow = event.target instanceof Element && event.target.closest('[role="dialog"]');
+    if (event.code === "Space" && !inWindow && actionOfKey("Space")) event.preventDefault();
   };
   addEventListener("keydown", down, { signal });
   addEventListener("keyup", up, { signal });

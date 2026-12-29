@@ -11,10 +11,10 @@ export function serveAccounts(app: Application, auth: Auth, store: PlayerStore):
 
   app.get("/api/account", async (req, res) => {
     try {
-      const userId = await auth.userIdOf(req.headers);
-      const name = userId && (await store.load(userId))?.name;
+      const user = await auth.userOf(req.headers);
+      const name = user && (await store.load(user.id))?.name;
       res.set("Cache-Control", "no-store");
-      res.json({ signedIn: !!userId, name: name || null, ...auth.methods } satisfies Account);
+      res.json({ signedIn: !!user, name: name || null, debug: !!user?.debug, ...auth.methods } satisfies Account);
     } catch (error) {
       console.error("Could not load account", error);
       res.status(503).end();
@@ -25,11 +25,11 @@ export function serveAccounts(app: Application, auth: Auth, store: PlayerStore):
   app.post("/api/pilot", express.json({ limit: "1kb" }), async (req, res) => {
     const reply = (status: number, result: NameResult): Response => res.status(status).json({ result });
     try {
-      const userId = await auth.userIdOf(req.headers);
-      if (!userId) return reply(401, "failed");
+      const user = await auth.userOf(req.headers);
+      if (!user) return reply(401, "failed");
       const name = parseName((req.body as { name?: unknown } | undefined)?.name);
       if (!name) return reply(400, "invalid");
-      return (await store.create(userId, name)) ? reply(200, "ok") : reply(409, "taken");
+      return (await store.create(user.id, name)) ? reply(200, "ok") : reply(409, "taken");
     } catch (error) {
       console.error("Could not create pilot", error);
       return reply(503, "failed");

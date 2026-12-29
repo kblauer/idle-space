@@ -1,25 +1,5 @@
-* {
-  box-sizing: border-box;
-}
-
-html,
-body,
-#root {
-  height: 100%;
-  margin: 0;
-  overflow: hidden;
-  background: #05070f;
-  color: #e8edf7;
-  font: 15px/1.4 system-ui, sans-serif;
-}
-
 canvas {
   touch-action: none;
-}
-
-.muted {
-  color: #9aa7bd;
-  font-size: 13px;
 }
 
 .icon {
@@ -77,13 +57,12 @@ canvas {
   pointer-events: auto;
 }
 
-.marker:hover:not(:disabled) {
-  background: none;
+.marker:hover {
   color: #fff;
 }
 
 .marker[aria-pressed="true"] {
-  color: #ffb454;
+  color: var(--signal);
 }
 
 .marker-text {
@@ -106,9 +85,9 @@ canvas {
 
 /* The HUD covers the scene but only its panels take input. */
 .hud {
-  position: fixed;
+  /* No level of its own: windows are between the menu, with its hints, and the panels at the bottom. */
+  position: absolute;
   inset: 0;
-  z-index: 10;
   pointer-events: none;
   display: flex;
   align-items: flex-start;
@@ -133,15 +112,9 @@ canvas {
   text-align: center;
 }
 
-.panel {
-  pointer-events: auto;
-  background: rgb(14 19 33 / 85%);
-  border: 1px solid #26314a;
-  border-radius: 10px;
-  padding: 10px 12px;
-}
-
 .hud-bottom {
+  position: relative;
+  z-index: 10;
   display: grid;
   gap: 8px;
   width: min(560px, 100%);
@@ -150,54 +123,59 @@ canvas {
 }
 
 .menu {
-  width: 76px;
+  z-index: 13;
+  flex: none;
+  width: 84px;
   max-height: 100%;
   display: flex;
   flex-direction: column;
-  align-items: center;
-  gap: 4px;
-  padding: 8px 4px;
+  gap: 8px;
+  padding: 10px 4px;
   text-align: center;
+}
+
+.menu-pilot {
+  display: grid;
+  justify-items: center;
+  gap: 2px;
 }
 
 .menu-name {
   max-width: 100%;
   overflow-wrap: anywhere;
-  font-size: 12px;
+  font-size: 13px;
+  font-weight: 600;
   line-height: 1.2;
 }
 
 .menu-credits {
-  font-size: 12px;
-  color: #ffb454;
+  color: var(--signal);
+  font: 14px/1.3 var(--mono);
 }
 
 .menu-online {
-  font-size: 11px;
+  font-size: 12px;
+}
+
+.menu-items {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
 }
 
 .menu-item {
   position: relative;
 }
 
-.menu-item button {
+.menu-item .btn {
   display: grid;
   place-items: center;
-  width: 44px;
+  width: 48px;
   padding: 0;
-  border-color: transparent;
-  background: none;
 }
 
-.menu-item button:hover:not(:disabled) {
-  background: #25314d;
-}
-
-.menu-item button[aria-pressed="true"] {
-  border-color: #ffb454;
-}
-
-.menu-item button:disabled {
+.menu-item .btn:disabled {
   opacity: 0.35;
 }
 
@@ -207,18 +185,17 @@ canvas {
   fill: none;
   stroke: currentColor;
   stroke-width: 1.6;
-  stroke-linecap: round;
-  stroke-linejoin: round;
+  stroke-linecap: square;
+  stroke-linejoin: miter;
 }
 
 .menu-hint,
 .rock-hint {
   position: absolute;
   z-index: 1;
-  padding: 4px 8px;
-  border: 1px solid #34435f;
-  border-radius: 6px;
-  background: #0e1321;
+  padding: 4px 10px;
+  border: 1px solid var(--line-strong);
+  background: var(--solid);
   white-space: nowrap;
   font-size: 13px;
   pointer-events: none;
@@ -248,50 +225,6 @@ canvas {
   align-items: center;
   gap: 6px;
   margin: 14px;
-}
-
-.window {
-  /* Lets the panels at the bottom keep their size. */
-  flex: 0 1 auto;
-  min-height: 0;
-  width: min(440px, 100%);
-  overflow-y: auto;
-  outline: none;
-}
-
-.window header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-}
-
-.window p {
-  margin: 4px 0 8px;
-}
-
-.window table {
-  width: 100%;
-  margin: 8px 0;
-  border-collapse: collapse;
-}
-
-.window th {
-  font-size: 12px;
-  font-weight: normal;
-  color: #9aa7bd;
-}
-
-.window :is(th, td) {
-  padding: 4px;
-  text-align: right;
-}
-
-.window :is(th, td):first-child {
-  text-align: left;
-}
-
-.window > .primary {
-  width: 100%;
 }
 
 .item-icon {
@@ -332,34 +265,15 @@ canvas {
   min-height: 44px;
 }
 
-.sell-choice input {
-  width: 20px;
-  height: 20px;
-  margin: 0;
-  accent-color: #ffb454;
-}
-
-/* 16px keeps phones from zooming in on the field. */
-input:is([type="number"], :not([type])) {
-  min-height: 40px;
-  padding: 6px 8px;
-  border: 1px solid #34435f;
-  border-radius: 8px;
-  background: #0b1020;
-  color: inherit;
-  font: inherit;
-  font-size: 16px;
-}
-
-.window input[type="number"] {
-  width: 68px;
+.table .input-number {
+  width: 76px;
 }
 
 .welcome {
-  width: min(380px, 100%);
+  width: min(400px, 100%);
   display: grid;
-  gap: 10px;
-  padding: 20px;
+  gap: 12px;
+  padding: 24px;
 }
 
 .welcome :is(h1, p) {
@@ -367,7 +281,10 @@ input:is([type="number"], :not([type])) {
 }
 
 .welcome h1 {
-  font-size: 24px;
+  font-size: 26px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
 }
 
 .name-form {
@@ -377,31 +294,22 @@ input:is([type="number"], :not([type])) {
   text-align: left;
 }
 
-.name-form label {
-  display: grid;
-  gap: 4px;
-}
-
 .name-form p {
   margin: 0;
 }
 
-.window h2 {
-  margin: 8px 0 0;
-  font-size: 15px;
-}
-
-.window h3 {
-  margin: 12px 0 4px;
+.section h3 {
+  margin: 12px 0 6px;
   font-size: 14px;
+  font-weight: 600;
 }
 
 /* Stays in view below the long list. */
-.window .settings-message:not(:empty) {
+.settings-message:not(:empty) {
   position: sticky;
-  bottom: -10px;
+  bottom: -16px;
   padding: 8px 0;
-  background: #0e1321;
+  background: var(--solid);
 }
 
 .bindings {
@@ -421,7 +329,7 @@ input:is([type="number"], :not([type])) {
   display: grid;
 }
 
-.binding-slot > button:first-child {
+.binding-slot > .btn:first-child {
   padding: 6px 30px 6px 10px;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -433,9 +341,7 @@ input:is([type="number"], :not([type])) {
   inset: 0 0 0 auto;
   width: 30px;
   padding: 0;
-  border: 0;
-  background: none;
-  color: #9aa7bd;
+  color: var(--dim);
 }
 
 .pilots {
@@ -444,10 +350,7 @@ input:is([type="number"], :not([type])) {
   padding: 0;
 }
 
-.pilots li button {
-  width: 100%;
-  border: 0;
-  background: none;
+.pilots .btn {
   text-align: left;
 }
 
@@ -457,25 +360,9 @@ input:is([type="number"], :not([type])) {
   gap: 12px;
 }
 
-progress {
-  width: 100%;
-  height: 6px;
-  accent-color: #ffb454;
-}
-
-.spool {
-  height: 12px;
-  accent-color: #6fd3ff;
-}
-
-.actions {
-  display: flex;
-  gap: 8px;
-  margin-top: 6px;
-}
-
-.actions button {
-  flex: 1;
+.trip .muted {
+  font-family: var(--mono);
+  font-size: 14px;
 }
 
 .target {
@@ -514,17 +401,19 @@ progress {
   height: 132px;
   display: grid;
   place-items: center;
-  border: 1px solid #34435f;
-  border-radius: 50%;
-  background: rgb(14 19 33 / 55%);
+  border: 1px solid var(--line-strong);
+  /* Crosshairs. */
+  background:
+    linear-gradient(var(--line) 0 0) center / 1px 100% no-repeat,
+    linear-gradient(var(--line) 0 0) center / 100% 1px no-repeat,
+    var(--panel);
 }
 
 .knob {
-  width: 48px;
-  height: 48px;
-  border-radius: 50%;
-  background: #ffb454;
-  opacity: 0.85;
+  width: 40px;
+  height: 40px;
+  border: 2px solid var(--signal);
+  background: rgb(255 176 0 / 35%);
 }
 
 .throttle {
@@ -533,20 +422,41 @@ progress {
   justify-items: center;
   gap: 4px;
   width: 56px;
+  font-family: var(--mono);
   text-shadow: 0 0 4px #000;
 }
 
 .throttle input {
+  appearance: none;
   writing-mode: vertical-lr;
   direction: rtl;
   width: 44px;
-  height: 120px;
+  height: 128px;
   margin: 0;
-  accent-color: #ffb454;
+  border: 1px solid var(--line-strong);
+  background: linear-gradient(var(--line-strong) 0 0) center / 2px 100% no-repeat var(--panel);
   touch-action: none;
 }
 
-.map {
+.throttle input::-webkit-slider-thumb {
+  appearance: none;
+  width: 42px;
+  height: 16px;
+  border: 0;
+  border-radius: 0;
+  background: var(--signal);
+}
+
+.throttle input::-moz-range-thumb {
+  width: 42px;
+  height: 16px;
+  border: 0;
+  border-radius: 0;
+  background: var(--signal);
+}
+
+/* Covers everything, as the factory floor does. */
+.screen {
   position: fixed;
   inset: 0;
   z-index: 15;
@@ -556,19 +466,11 @@ progress {
   outline: none;
   padding: max(12px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right))
     max(12px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
-  background: rgb(5 8 18 / 94%);
+  background: rgb(4 7 11 / 95%);
 }
 
-.map header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 12px;
-}
-
-.tabs {
-  display: flex;
-  gap: 4px;
+.screen > .title-bar {
+  border: 1px solid var(--line);
 }
 
 /* Fits a square into whatever space is left. */
@@ -590,7 +492,7 @@ progress {
   width: 100%;
   height: 100%;
   fill: none;
-  stroke: #25314d;
+  stroke: #24465a;
   stroke-width: 0.25;
 }
 
@@ -609,73 +511,27 @@ progress {
   padding: 0;
   display: grid;
   place-items: center;
-  border: 1px solid transparent;
-  border-radius: 50%;
-  background: none;
 }
 
 .chart-item.here {
-  color: #ffb454;
+  color: var(--signal);
 }
 
-button.chart-item.here {
-  border: 1px dashed #ffb454;
+.btn.chart-item.here {
+  border: 1px dashed var(--signal);
 }
 
 .chart-name {
   position: absolute;
   top: 30px;
   white-space: nowrap;
-  font-size: 12px;
-  color: #e8edf7;
+  font-size: 13px;
+  color: var(--ink);
   text-shadow: 0 0 4px #000;
 }
 
 .chart-name .muted {
   font-size: inherit;
-}
-
-/* Keeps its height when empty, so that the chart does not move. */
-.map-target {
-  min-height: 66px;
-  width: min(560px, 100%);
-  align-self: center;
-}
-
-button {
-  min-height: 44px;
-  padding: 6px 10px;
-  border: 1px solid #34435f;
-  border-radius: 8px;
-  background: #1a2338;
-  color: inherit;
-  font: inherit;
-  cursor: pointer;
-}
-
-button:hover:not(:disabled) {
-  background: #25314d;
-}
-
-button:focus-visible {
-  outline: 2px solid #ffb454;
-}
-
-button:disabled {
-  cursor: default;
-}
-
-button[aria-pressed="true"] {
-  border-color: #ffb454;
-}
-
-.primary:not(:disabled) {
-  background: #8a5210;
-  border-color: #ffb454;
-}
-
-.primary:hover:not(:disabled) {
-  background: #a1621a;
 }
 
 .overlay {
@@ -688,22 +544,10 @@ button[aria-pressed="true"] {
   justify-items: center;
   padding: 24px;
   text-align: center;
-  background: rgb(5 7 15 / 85%);
+  background: rgb(4 7 11 / 85%);
 }
 
 /* The station window. */
-select {
-  min-height: 44px;
-  max-width: 100%;
-  padding: 6px 8px;
-  border: 1px solid #34435f;
-  border-radius: 8px;
-  background: #0b1020;
-  color: inherit;
-  font: inherit;
-  font-size: 16px;
-}
-
 .station-row {
   display: flex;
   justify-content: space-between;
@@ -712,30 +556,19 @@ select {
   margin: 6px 0;
 }
 
-.wide {
-  width: 100%;
-  margin-top: 4px;
-}
-
 .rate {
   display: block;
-  font-size: 12px;
+  font: 12px/1.4 var(--mono);
 }
 
 .storage-actions {
   white-space: nowrap;
 }
 
-.storage-actions button {
+.storage-actions .btn {
   margin-left: 3px;
-  padding: 6px;
+  padding: 6px 8px;
   font-size: 13px;
-}
-
-.storage-actions button:disabled,
-.actions button:disabled,
-.wide:disabled {
-  opacity: 0.4;
 }
 
 /* The factory editor. */
@@ -746,7 +579,7 @@ select {
   gap: 4px;
 }
 
-.tools button {
+.tools .btn {
   flex: none;
   display: inline-flex;
   align-items: center;
@@ -766,11 +599,10 @@ select {
 
 .key {
   padding: 0 5px;
-  border: 1px solid #34435f;
-  border-radius: 4px;
-  background: #0b1020;
-  color: #9aa7bd;
-  font: 11px/1.5 system-ui, sans-serif;
+  border: 1px solid var(--line-strong);
+  background: var(--well);
+  color: var(--dim);
+  font: 12px/1.4 var(--mono);
 }
 
 @media not (any-pointer: fine) {
@@ -778,10 +610,6 @@ select {
   .key-hints {
     display: none;
   }
-}
-
-.tools button:disabled {
-  opacity: 0.4;
 }
 
 .header-buttons {
@@ -802,8 +630,7 @@ select {
   flex: none;
   margin: auto;
   width: max(600px, min(100cqw, 100cqh * 20 / 14));
-  background: #0b1020;
-  border-radius: 6px;
+  background: var(--well);
   user-select: none;
   cursor: pointer;
 }
@@ -834,7 +661,7 @@ select {
 .floor-outline,
 .floor-selected {
   fill: none;
-  stroke: #ffb454;
+  stroke: var(--signal);
   stroke-width: 0.08;
 }
 
@@ -849,7 +676,7 @@ select {
 /* The area that is being selected. */
 .floor-box {
   fill: rgb(111 211 255 / 12%);
-  stroke: #6fd3ff;
+  stroke: var(--data);
   stroke-width: 0.06;
   stroke-dasharray: 0.2 0.12;
 }
@@ -892,7 +719,7 @@ select {
 }
 
 .track-running .track-arrow {
-  stroke: #6fd3ff;
+  stroke: var(--data);
 }
 
 .track-running .track-slats {
@@ -940,11 +767,11 @@ select {
 
 .cover-splitter.cover-running,
 .cover-crossing.cover-running {
-  --light: #6fd3ff;
+  --light: var(--data);
 }
 
 .cover-import.cover-running {
-  --light: #ffb454;
+  --light: var(--signal);
 }
 
 .cover-export.cover-running {
@@ -979,13 +806,13 @@ select {
 }
 
 .cover-hazard {
-  stroke: #ffb454;
+  stroke: var(--signal);
   stroke-width: 0.08;
   stroke-dasharray: 0.09 0.08;
 }
 
 .badge {
-  fill: #0a0f1c;
+  fill: var(--well);
   stroke: #45557a;
   stroke-width: 0.03;
 }
@@ -996,14 +823,14 @@ select {
 
 .machine-hull {
   fill: #3a4767;
-  stroke: #0a0f1c;
+  stroke: var(--well);
   stroke-width: 0.04;
 }
 
 .machine-inlets,
 .machine-outlets {
   fill: #3a4767;
-  stroke: #0a0f1c;
+  stroke: var(--well);
   stroke-width: 0.04;
 }
 
@@ -1026,7 +853,7 @@ select {
 }
 
 .machine text {
-  fill: #e8edf7;
+  fill: var(--ink);
   text-anchor: middle;
 }
 
@@ -1069,7 +896,7 @@ select {
 .press-jaw {
   --closed: 0.14px;
   fill: #8c7a4a;
-  stroke: #0a0f1c;
+  stroke: var(--well);
   stroke-width: 0.03;
 }
 
@@ -1130,7 +957,7 @@ select {
 
 .assembler-joint {
   fill: #55658a;
-  stroke: #0a0f1c;
+  stroke: var(--well);
   stroke-width: 0.03;
 }
 
@@ -1176,11 +1003,11 @@ select {
 }
 
 .activity {
-  fill: #26314a;
+  fill: var(--line);
 }
 
 .activity-part {
-  fill: #ffb454;
+  fill: var(--signal);
 }
 
 .activity-full {
@@ -1227,34 +1054,6 @@ select {
 }
 
 /* The recipes. */
-.recipes {
-  width: min(1320px, calc(100vw - 24px));
-  height: min(820px, calc(100dvh - 24px));
-  max-width: none;
-  max-height: none;
-  padding: 12px;
-  border: 1px solid #34435f;
-  border-radius: 10px;
-  background: #0e1321;
-  color: inherit;
-}
-
-.recipes[open] {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.recipes::backdrop {
-  background: rgb(5 8 18 / 70%);
-}
-
-.recipes > header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-}
-
 .recipe-columns {
   flex: 1;
   min-height: 0;
@@ -1285,20 +1084,8 @@ select {
   padding: 0;
 }
 
-.recipe-list li button {
-  width: 100%;
-  border-color: transparent;
-  background: none;
+.recipe-list li .btn {
   text-align: left;
-}
-
-.recipe-list li button:hover {
-  background: #1a2338;
-}
-
-.recipe-list li button[aria-pressed="true"] {
-  border-color: #ffb454;
-  background: #1a2338;
 }
 
 .recipe-detail {
@@ -1339,7 +1126,7 @@ select {
 .recipe-path li + li::before {
   content: "›";
   margin: 0 8px;
-  color: #9aa7bd;
+  color: var(--dim);
 }
 
 .recipe-uses {
@@ -1361,8 +1148,7 @@ select {
   margin-top: 4px;
   display: flex;
   overflow: auto;
-  border-radius: 8px;
-  background: #0a0f1c;
+  background: var(--well);
 }
 
 .recipe-chart {
@@ -1384,8 +1170,8 @@ select {
 }
 
 .recipe-chart text {
-  fill: #e8edf7;
-  stroke: #0a0f1c;
+  fill: var(--ink);
+  stroke: var(--well);
   stroke-width: 3;
   paint-order: stroke;
   text-anchor: end;
@@ -1397,10 +1183,9 @@ select {
   align-content: center;
   gap: 1px;
   padding: 4px 8px;
-  border: 1px solid #34435f;
+  border: 1px solid var(--line-strong);
   border-left-width: 3px;
-  border-radius: 8px;
-  background: #1a2338;
+  background: var(--raised);
   font-size: 13px;
   line-height: 1.25;
   text-align: left;
@@ -1415,7 +1200,7 @@ select {
 }
 
 .recipe-product {
-  outline: 2px solid #ffb454;
+  outline: 2px solid var(--signal);
 }
 
 /* The blueprints. */
@@ -1433,23 +1218,14 @@ select {
   gap: 8px;
 }
 
-.blueprint-form label {
+.blueprint-form .field {
   flex: 1;
-  min-width: 0;
-  display: grid;
-  gap: 4px;
-}
-
-.blueprint-form input {
-  width: 100%;
-  min-height: 44px;
 }
 
 .blueprint-drawing {
   width: 100%;
   height: 130px;
-  border-radius: 6px;
-  background: #0b1020;
+  background: var(--well);
 }
 
 .blueprint-form .blueprint-drawing {
@@ -1475,8 +1251,7 @@ select {
   display: grid;
   gap: 2px;
   padding: 8px;
-  border: 1px solid #26314a;
-  border-radius: 8px;
+  border: 1px solid var(--line);
   overflow-wrap: anywhere;
 }
 
@@ -1506,16 +1281,33 @@ select {
   overflow-y: auto;
 }
 
-.ship-side :is(p, h2) {
+.ship-side p {
   margin: 4px 0;
 }
 
-.ship-side h2 {
-  font-size: 15px;
+/* The width of the window counts, not that of the page. */
+@container (max-width: 600px) {
+  .ship-columns {
+    flex-direction: column;
+    justify-content: start;
+    overflow-y: auto;
+  }
+
+  .ship-grid {
+    flex: none;
+    width: 100%;
+    height: auto;
+    max-height: 60vh;
+  }
+
+  .ship-side {
+    flex: none;
+    overflow-y: visible;
+  }
 }
 
 .ship-outline {
-  fill: #121a2c;
+  fill: var(--solid);
   stroke: #56657f;
   stroke-width: 0.12;
   stroke-linejoin: round;
@@ -1534,7 +1326,7 @@ select {
 }
 
 .hull-free {
-  stroke: #ffb454;
+  stroke: var(--signal);
   stroke-width: 0.08;
 }
 
@@ -1546,25 +1338,6 @@ select {
   filter: brightness(1.35) drop-shadow(0 0 0.15px #fff);
 }
 
-.stats {
-  margin: 0;
-  display: grid;
-  gap: 2px;
-}
-
-.stats div {
-  display: flex;
-  justify-content: space-between;
-}
-
-.stats dt {
-  color: #9aa7bd;
-}
-
-.stats dd {
-  margin: 0;
-}
-
 .modules {
   list-style: none;
   margin: 0;
@@ -1573,7 +1346,7 @@ select {
   gap: 4px;
 }
 
-.modules button {
+.modules .btn {
   width: 100%;
   display: flex;
   align-items: center;
@@ -1611,7 +1384,7 @@ select {
   }
 }
 
-/* Windows need the whole width of a phone, so they cover the menu. */
+/* Windows need the whole width of a phone, so the menu is a bar above them. */
 @media (max-width: 600px) {
   .tools {
     flex-wrap: nowrap;
@@ -1642,31 +1415,38 @@ select {
     flex: none;
   }
 
-  .ship-columns {
-    flex-direction: column;
-    justify-content: start;
-    overflow-y: auto;
-  }
-
-  .ship-grid {
-    flex: none;
+  .menu {
     width: 100%;
-    height: auto;
-    max-height: 60vh;
+    padding: 6px 8px;
+    gap: 4px;
   }
 
-  .ship-side {
-    flex: none;
-    overflow-y: visible;
+  .menu-pilot {
+    display: flex;
+    align-items: baseline;
+    gap: 12px;
   }
 
-  .window {
-    position: fixed;
-    z-index: 2;
-    inset: max(12px, env(safe-area-inset-top)) 12px auto;
-    width: auto;
-    max-height: 60%;
-    background: #0e1321;
+  .menu-online {
+    margin-left: auto;
+  }
+
+  .menu-items {
+    flex-direction: row;
+    justify-content: space-between;
+    gap: 0;
+  }
+
+  .menu-item {
+    flex: 1;
+  }
+
+  .menu-item .btn {
+    width: 100%;
+  }
+
+  .menu-hint {
+    display: none;
   }
 
   .hud-bottom {

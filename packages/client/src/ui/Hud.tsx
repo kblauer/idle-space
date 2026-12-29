@@ -10,15 +10,19 @@ import {
   statsOf,
   unitsIn,
 } from "@idle/shared";
-import { useEffect, useState } from "react";
+import { Fragment, type ReactNode, useEffect, useState } from "react";
 import { orders } from "../net/connection";
 import { serverNow, type Ship, useGame } from "../net/store";
 import { AccountWindow, ChooseName, SignIn } from "./Account";
 import { CargoWindow, SellWindow } from "./CargoWindows";
 import { describeShip, formatDuration, formatSpeed } from "./format";
+import { DebugWindow } from "./DebugWindow";
 import { FactoryView } from "./FactoryView";
 import { canSteer, leaveHelm, listenToKeys, takeHelm } from "./helm";
 import { HelmControls } from "./HelmControls";
+import { Button } from "./kit/Button";
+import { Actions, Meter, Panel } from "./kit/display";
+import { Window } from "./kit/Window";
 import { MapView } from "./MapView";
 import { Markers } from "./Markers";
 import { Menu } from "./Menu";
@@ -28,7 +32,7 @@ import { ShipView } from "./ShipView";
 import { select, useUi } from "./state";
 import { StationWindow } from "./StationWindow";
 import { TargetPanel } from "./TargetPanel";
-import { Window } from "./Window";
+import { closeWindow, useWindows, WINDOW_IDS, type WindowId } from "./windows";
 
 /** Re-renders often enough for smooth timers and loading bars. */
 function useServerNow(): number {
@@ -51,9 +55,9 @@ export function Hud() {
       return (
         <div className="overlay" role="alert">
           <p>Your ship is now controlled from another tab or device.</p>
-          <button type="button" onClick={() => location.reload()}>
+          <Button onClick={() => location.reload()}>
             Take control here
-          </button>
+          </Button>
         </div>
       );
     default:
@@ -68,13 +72,18 @@ export function Hud() {
 }
 
 function Panels({ online }: { online: boolean }) {
-  const { playerId, ships, assets } = useGame();
-  const open = useUi((state) => state.open);
+  const { playerId, ships, assets, account } = useGame();
+  const open = useWindows((state) => state.open);
   const helm = useUi((state) => state.helm);
   const factory = useUi((state) => state.factory);
   const now = useServerNow();
   const own = playerId ? ships[playerId] : undefined;
+  const mayDebug = !!account?.debug;
   useEffect(listenToKeys, []);
+  useEffect(() => {
+    // It may have been open when the pilot could still use it.
+    if (account && !mayDebug) closeWindow("debug");
+  }, [account, mayDebug]);
 
   // Nothing here works before the first connection.
   if (!own) {
@@ -86,6 +95,17 @@ function Panels({ online }: { online: boolean }) {
   }
   const cargo = cargoAt(assets, now);
   const station = dockedAt(own.flight, now);
+  const windows: Record<WindowId, () => ReactNode> = {
+    map: () => <MapView own={own} now={now} />,
+    cargo: () => <CargoWindow cargo={cargo} hold={statsOf(assets.fitting).hold} />,
+    sell: () => <SellWindow cargo={cargo} station={station} online={online} />,
+    station: () => <StationWindow cargo={cargo} docked={station} now={now} online={online} />,
+    ship: () => <ShipView docked={station} now={now} online={online} />,
+    pilots: () => <PilotsWindow now={now} />,
+    settings: () => <SettingsDialog />,
+    account: () => <AccountWindow name={own.name} />,
+    debug: () => mayDebug && <DebugWindow own={own} docked={station} now={now} online={online} />,
+  };
   return (
     <>
       <div className="hud">
@@ -94,23 +114,20 @@ function Panels({ online }: { online: boolean }) {
           credits={assets.credits}
           pilotsOnline={online ? Object.keys(ships).length : null}
           docked={!!station}
+          mayDebug={mayDebug}
         />
         <div className="hud-main">
-          {open === "cargo" && <CargoWindow cargo={cargo} hold={statsOf(assets.fitting).hold} />}
-          {open === "sell" && <SellWindow cargo={cargo} station={station} online={online} />}
-          {open === "station" && <StationWindow cargo={cargo} docked={station} now={now} online={online} />}
-          {open === "pilots" && <PilotsWindow now={now} />}
-          {open === "settings" && <SettingsDialog />}
-          {open === "account" && <AccountWindow name={own.name} />}
           <div className="hud-bottom">
             {helm && online && <HelmControls />}
-            {open !== "map" && <TargetPanel own={own} now={now} />}
+            <TargetPanel own={own} now={now} />
             <FlightPanel own={own} now={now} online={online} />
           </div>
         </div>
       </div>
-      {open === "map" && <MapView own={own} now={now} />}
-      {open === "ship" && <ShipView docked={station} now={now} online={online} />}
+      <div className="windows">
+        {/* In a fixed order: `Window` decides which one is in front, and moving elements would reset their scrolling. */}
+        {WINDOW_IDS.map((id) => open.includes(id) && <Fragment key={id}>{windows[id]()}</Fragment>)}
+      </div>
       {factory && (
         <FactoryView
           key={`${factory.stationId}:${factory.index}`}
@@ -128,14 +145,14 @@ function PilotsWindow({ now }: { now: number }) {
   const { playerId, ships } = useGame();
   const others = Object.values(ships).filter((ship) => ship.id !== playerId);
   return (
-    <Window title="Pilots">
+    <Window id="pilots" title="Pilots" aside={others.length}>
       {others.length === 0 && <p className="muted">No other pilots are online.</p>}
       <ul className="pilots">
         {others.map((ship) => (
           <li key={ship.id}>
-            <button type="button" onClick={() => select({ kind: "ship", id: ship.id })}>
+            <Button variant="quiet" wide onClick={() => select({ kind: "ship", id: ship.id })}>
               {ship.name} <span className="muted">{describeShip(ship, now)}</span>
-            </button>
+            </Button>
           </li>
         ))}
       </ul>
@@ -151,7 +168,7 @@ function MiningProgress({ job, now }: { job: MiningJob; now: number }) {
       <span className="muted">
         Hold {unitsIn(cargoAt(assets, now))} / {statsOf(assets.fitting).hold} · full in {formatDuration(job.endAt - now)}
       </span>
-      <progress className="spool" value={miningCycles(job, now) % 1} aria-label="Mining cycle" />
+      <Meter tone="drive" value={miningCycles(job, now) % 1} label="Mining cycle" />
     </>
   );
 }
@@ -171,7 +188,7 @@ function FlightPanel({ own, now, online }: { own: Ship; now: number; online: boo
   else if (engaged) phase = `${leg.mode === "ftl" ? "FTL" : "Warp"} · ${phase}`;
 
   return (
-    <section className="panel" aria-label="Flight">
+    <Panel label="Flight">
       <div className="trip">
         <span data-testid="own-trip">{describeShip(own, now)}</span>
         <span className="muted">
@@ -180,45 +197,44 @@ function FlightPanel({ own, now, online }: { own: Ship; now: number; online: boo
         </span>
       </div>
       {mining && <MiningProgress job={mining} now={now} />}
-      {spooling && <progress className="spool" value={progress} aria-label={phase} />}
+      {spooling && <Meter tone="drive" value={progress} label={phase} />}
       {travelling && !spooling && (
-        <progress value={(now - departAt) / (arriveAt - departAt)} aria-label="Trip progress" />
+        <Meter value={(now - departAt) / (arriveAt - departAt)} label="Trip progress" />
       )}
       {!engaged && (
-        <div className="actions">
+        <Actions>
           {dockedAt(own.flight, now) && (
-            <button type="button" disabled={!online} onClick={orders.undock}>
+            <Button disabled={!online} onClick={orders.undock}>
               Undock
-            </button>
+            </Button>
           )}
           {travelling && (
-            <button type="button" disabled={!online} onClick={orders.stop}>
+            <Button disabled={!online} onClick={orders.stop}>
               Cancel
-            </button>
+            </Button>
           )}
           {mining && (
-            <button type="button" disabled={!online} onClick={orders.stop}>
+            <Button disabled={!online} onClick={orders.stop}>
               Stop mining
-            </button>
+            </Button>
           )}
           {helm && (
-            <button
-              type="button"
+            <Button
               onClick={() => {
                 leaveHelm();
                 orders.stop();
               }}
             >
               Release helm
-            </button>
+            </Button>
           )}
           {!helm && canSteer(own, now) && (
-            <button type="button" disabled={!online} onClick={takeHelm}>
+            <Button disabled={!online} onClick={takeHelm}>
               Take the helm
-            </button>
+            </Button>
           )}
-        </div>
+        </Actions>
       )}
-    </section>
+    </Panel>
   );
 }
