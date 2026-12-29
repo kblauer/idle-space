@@ -108,6 +108,10 @@ test("a pilot undocks, steers by hand, and picks another system on the map", asy
 
   const map = await openMap(page);
   await map.getByRole("button", { name: "Galaxy" }).click();
+  await expect(map.getByRole("button", { name: "Pilgrim" })).toBeHidden();
+  await map.getByRole("button", { name: "Whole galaxy" }).click();
+  await expect(map.getByRole("button", { name: "Pilgrim" })).toBeVisible();
+  await map.getByRole("button", { name: "My position" }).click();
   await map.getByRole("button", { name: "Kestrel" }).click();
   await page.getByRole("button", { name: "Engage warp drive" }).click();
   await expect(trip).toHaveText("En route to Kestrel Star");

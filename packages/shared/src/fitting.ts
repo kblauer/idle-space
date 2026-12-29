@@ -95,6 +95,11 @@ export function modulesIn(fitting: readonly FittedModule[]): Cargo {
   return modules;
 }
 
+/** What sits on the hardpoints: weapons and mining lasers. Everyone can see these on a ship. */
+export function mountedModules(fitting: readonly FittedModule[]): FittedModule[] {
+  return fitting.filter(({ module }) => MODULES[module].slot === "mount");
+}
+
 /** What the engines and drives of a ship can do. */
 export interface Drive {
   /** Top speed under normal engines, in metres per second. */

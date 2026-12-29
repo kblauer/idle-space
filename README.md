@@ -39,9 +39,12 @@ PostgreSQL store tests are skipped unless `TEST_DATABASE_URL` points to a migrat
   A factory is a network of steady rates, which only change when the storage runs out of something. Auto-miners add
   steady rates to the storage of their station.
 - **Real scale.** Positions and sizes are in metres, and a system has its star at the origin. Ships are about 36 m
-  long, stations 3 km across, and planets thousands of kilometres.
-- **Generated worlds are seeded.** Asteroid belts and their rocks are random, but come out the same on the server and on
-  every client. Changing how they are generated moves the rocks that pilots are mining.
+  long, stations 2 to 9 km across, and planets thousands of kilometres.
+- **Generated worlds are seeded.** Systems, stations, asteroid belts and their rocks are random, but come out the same on
+  the server and on every client. Changing how they are generated moves the places that pilots are at, and the rocks that
+  they are mining. New systems go to the end of the list in `galaxy.ts`.
+- **There is always a free berth.** Ships get one that nobody else has. When a station is full they share, and pilots see
+  their own ship there instead of the other.
 - **One server process.** Live rooms are held in memory. More than one replica needs shared Colyseus presence first.
 - **Migrations must suit the previous version too.** The new server applies them on startup, while the old one may
   still be serving players.
@@ -54,9 +57,25 @@ PostgreSQL store tests are skipped unless `TEST_DATABASE_URL` points to a migrat
 | FTL drive | Anywhere else in the system | Spools for 5 s, then flies straight there. Cannot be stopped |
 | Warp drive | Other systems | Spools for 12 s, then arrives at the star. Cannot be stopped |
 
+The galaxy has 64 systems: four that were made by hand, and those that `packages/shared/src/galaxy.ts` generates around
+them. On the map, drag to move the galaxy, and scroll or pinch to zoom.
+
 Drag to look around, and scroll or pinch to zoom. Click anything in view, or open the map (`M`), to choose a target.
 At the helm, `W`/`S` set the throttle, `A`/`D` and the arrow keys steer, and `X` cuts the throttle. Keys can be
 changed under **Settings** and are saved in the browser.
+
+## Stations
+
+| Size | Berths | Variants |
+|---|---|---|
+| Small | 3 to 6, on platforms outside | Terrace, pier, mast |
+| Medium | About 10, in a hall | Ring, spire, cluster |
+| Large | About 30 on several levels, in a hall more than 2 km long | Citadel, disc, dockyard |
+
+The id of a station decides its variant and everything random about it. `packages/shared/src/stationLayout.ts` has what
+flights need to know, which are the berths and the free space around them. `packages/client/src/scene/stationModel.ts` builds
+the rest from blocks, and its test checks that nothing is in the way of ships. Each block has one of the materials in
+`surfaces.ts`, which are painted in the browser.
 
 ## Sound
 
@@ -155,8 +174,9 @@ once, so a new factory has its full speed from the start.
 ## Ship modules
 
 **Ship** shows the ship from above with its grid. Modules come from the storage of the station where the ship is docked.
-Engines only fit the engine bays, weapons and mining lasers must cover a hardpoint, and all others go into the hull. Shields
-and weapons only have numbers so far, because there is no combat yet.
+Engines only fit the engine bays, weapons and mining lasers must cover a hardpoint, and all others go into the hull. What
+is on the hardpoints can be seen on the ship, by everyone. Shields and weapons only have numbers so far, because there is
+no combat yet.
 
 ## Deploy to Railway
 

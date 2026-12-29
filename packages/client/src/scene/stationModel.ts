@@ -1,124 +1,420 @@
-import { BAY, createRandom, GATE_DISTANCE } from "@idle/shared";
-import { type Block, buildBlocks } from "./geometry";
+import type { StationLayout, StationVariant } from "@idle/shared";
+import { Vector3 } from "three";
+import type { Block, Triple } from "./geometry";
+import { buildHub, CARGO_COLORS, edgeOf, GREEN, type Hub, RED, StationKit } from "./stationKit";
 
-const HULL = "#97a3b3";
-const DARK = "#4a5362";
-const TRIM = "#c98a3c";
-const RING_RADIUS = 1_430;
+/** The textures of stations repeat after this many metres. */
+export const STATION_TILE = 180;
 
-/**
- * A hub around the docking bay, towers above and below it, and an angular ring
- * whose axis is the way in. Stations with different seeds differ in ring, towers and details.
- * The only opening is the bay, towards +z.
- */
-export function buildStation(seed: number) {
-  const random = createRandom(seed);
-  const hull: Block[] = [];
-  const lights: Block[] = [];
-  const { halfWidth, halfHeight, back, front } = BAY;
-  const rear = -520;
+const BUILDERS: Readonly<Record<StationVariant, (kit: StationKit) => void>> = {
+  terrace: buildTerrace,
+  pier: buildPier,
+  mast: buildMast,
+  ring: buildRing,
+  spire: buildSpire,
+  cluster: buildCluster,
+  citadel: buildCitadel,
+  disc: buildDisc,
+  dockyard: buildDockyard,
+};
 
-  // Hub: four slabs that leave the bay open, and a solid back.
-  const wall = 230;
-  const roof = 170;
-  const outerX = halfWidth + wall;
-  const outerY = halfHeight + roof;
-  const depth = front - rear;
-  const middle = (front + rear) / 2;
-  for (const side of [-1, 1]) {
-    hull.push(
-      { size: [outerX * 2, roof, depth], at: [0, side * (halfHeight + roof / 2), middle], color: HULL, windows: true },
-      { size: [wall, halfHeight * 2, depth], at: [side * (halfWidth + wall / 2), 0, middle], color: HULL, windows: true },
-      // Armour wedges that narrow towards the entrance.
-      { size: [90, outerY * 1.6, depth * 0.8], at: [side * (outerX + 45), 0, middle - 80], color: DARK, taper: [0.2, 0.5] },
-      { size: [outerX * 1.4, 70, depth * 0.7], at: [0, side * (outerY + 35), middle - 120], color: DARK, taper: [0.6, 0.2] },
-      // Frame around the entrance.
-      { size: [halfWidth * 2 + 120, 34, 60], at: [0, side * (halfHeight + 26), front + 20], color: TRIM },
-      { size: [34, halfHeight * 2 + 86, 60], at: [side * (halfWidth + 26), 0, front + 20], color: TRIM },
-    );
-    lights.push(
-      { size: [halfWidth * 2, 5, 8], at: [0, side * (halfHeight + 3), front + 52], color: "#7fe0ff" },
-      { size: [5, halfHeight * 2, 8], at: [side * (halfWidth + 3), 0, front + 52], color: "#7fe0ff" },
-      // Light strips along the bay.
-      { size: [4, 4, front - back - 40], at: [side * (halfWidth - 3), halfHeight - 6, (front + back) / 2], color: "#e8f3ff" },
-      { size: [3, 2, front - back - 40], at: [side * 20, -halfHeight + 2, (front + back) / 2], color: "#ffb454" },
-    );
-    // Beacons that mark the corridor.
-    for (let z = front + 250; z < GATE_DISTANCE; z += 250) {
-      lights.push({ size: [7, 7, 7], at: [side * (halfWidth + 20), -halfHeight, z], color: side < 0 ? "#ff5a4a" : "#5aff8a" });
+/** All blocks of a station, in station coordinates. Every layout gives a different one, and always the same. */
+export function stationBlocks(layout: StationLayout): { hull: Block[]; lights: Block[] } {
+  const kit = new StationKit(layout);
+  BUILDERS[layout.variant](kit);
+  return kit;
+}
+
+// Small stations: a body with its berths on platforms in front of it.
+
+/** Stacked drums, with pods, tanks and antennas around them. */
+function buildCore(kit: StationKit, sections: number, width: number): void {
+  const { dark, trim, glow } = kit.palette;
+  const z = 40;
+  const heights = Array.from({ length: sections }, () => kit.between(90, 170));
+  const bottom = -heights.reduce((a, b) => a + b, 0) * 0.55;
+  let y = bottom;
+  for (const height of heights) {
+    const wide = width * kit.between(0.75, 1.1);
+    const surface = kit.pick(["plates", "paint", "ribbed", "glass", "tiles"] as const);
+    kit.column([0, y, z], 1, wide, wide, height, kit.color(), surface, { sides: kit.pick([6, 8, 12]), windows: true });
+    const band = kit.pick(["machinery", "hazard"] as const);
+    kit.column([0, y - 9, z], 1, wide * 1.08, wide * 1.08, 18, kit.chance(0.5) ? trim : dark, band, { sides: 12 });
+    kit.light([wide * 0.5, 4, 4], [0, y + height * 0.75, z + wide / 2 + 3], glow);
+    y += height;
+  }
+  kit.tower([0, y, z], 1, width * 0.5, kit.whole(1, 2), [50, 110]);
+  kit.tower([0, bottom, z], -1, width * 0.55, 1, [60, 120]);
+
+  // Pods on arms to the sides and the back.
+  const pods = kit.whole(2, 4);
+  for (let i = 0; i < pods; i++) {
+    const angle = Math.PI * (0.5 + (i + 0.5) / pods);
+    const away = kit.between(300, 400);
+    const at: Triple = [Math.sin(angle) * away, kit.between(-120, 160), z + Math.cos(angle) * away];
+    kit.beam([0, at[1], z], at, 26, 26, dark, "lattice", { grain: 0.3 });
+    if (kit.chance(0.5)) kit.tank(at, kit.between(80, 130), kit.between(170, 260), angle);
+    else {
+      const size = kit.between(90, 140);
+      const surface = kit.pick(["paint", "glass", "plates"] as const);
+      const options = { sides: kit.pick([4, 6, 8]), windows: true };
+      kit.column([at[0], at[1] - size * 0.6, at[2]], 1, size, size, size * 1.2, kit.color(), surface, options);
     }
   }
-  hull.push(
-    { size: [halfWidth * 2, halfHeight * 2, back - rear], at: [0, 0, (back + rear) / 2], color: DARK },
-    // Reactor block at the back.
-    { size: [520, 380, 260], at: [0, 0, rear - 130], color: DARK, rotate: [0, Math.PI, 0], taper: [0.6, 0.6] },
-  );
-  // Ribs inside the bay, flush with the free space.
-  for (let z = back + 60; z < front; z += 110) {
-    for (const side of [-1, 1]) hull.push({ size: [6, halfHeight * 2, 14], at: [side * (halfWidth - 3), 0, z], color: TRIM });
-  }
-
-  // Towers. Rotated so that the taper points up or down.
   for (const side of [-1, 1]) {
-    let y = outerY;
-    let width = 300 + random() * 80;
-    const sections = 3 + Math.floor(random() * 2);
-    for (let i = 0; i < sections; i++) {
-      const height = side > 0 ? 260 + random() * 70 : 190 + random() * 60;
-      const rotate = [(side * -Math.PI) / 2, 0, 0] as const;
-      hull.push(
-        { size: [width, width * 0.9, height], at: [0, side * (y + height / 2), -150], color: i % 2 ? DARK : HULL, taper: [0.75, 0.75], rotate, windows: true },
-        { size: [width * 0.95, 22, width * 0.85], at: [0, side * (y + height), -150], color: TRIM },
-      );
-      y += height;
-      width *= 0.72;
-    }
-    hull.push({ size: [14, 190, 14], at: [0, side * (y + 95), -150], color: DARK });
-    lights.push({ size: [16, 16, 16], at: [0, side * (y + 195), -150], color: "#ff5a4a" });
+    const wing: Triple = [side * width * 0.4, kit.between(170, 260), z - 60];
+    if (kit.chance(0.75)) kit.solarWing(wing, side, 430, kit.whole(2, 4), kit.between(110, 190));
+    const direction = new Vector3(side, 0.8, kit.between(-1, 0.6));
+    if (kit.chance(0.6)) kit.dish([side * width * 0.3, y - 30, z + 20], kit.between(50, 90), direction);
   }
+  for (let i = 0; i < 26; i++) {
+    const angle = kit.between(0, 2 * Math.PI);
+    const size = kit.between(12, 34);
+    const at: Triple = [
+      Math.sin(angle) * width * 0.5,
+      kit.between(bottom + 30, y - 30),
+      z + Math.cos(angle) * width * 0.5,
+    ];
+    const surface = kit.pick(["machinery", "plates", "foil"] as const);
+    kit.add([size, size * kit.between(0.5, 1.6), size], at, kit.color(), surface, { rotate: [0, angle, 0], grain: 0.4 });
+  }
+}
 
-  // Ring of straight beams, with a module on each corner.
-  const sides = 6 + 2 * Math.floor(random() * 2);
-  const ringZ = -140;
-  const apothem = RING_RADIUS * Math.cos(Math.PI / sides);
-  const beam = 2 * RING_RADIUS * Math.sin(Math.PI / sides);
-  for (let i = 0; i < sides; i++) {
-    const corner = ((i + 0.5) / sides) * 2 * Math.PI;
-    const face = (i / sides) * 2 * Math.PI;
-    const [cx, cy] = [Math.cos(corner) * RING_RADIUS, Math.sin(corner) * RING_RADIUS];
-    hull.push(
-      { size: [90, beam, 150], at: [Math.cos(face) * apothem, Math.sin(face) * apothem, ringZ], color: HULL, rotate: [0, 0, face], windows: true },
-      { size: [40, beam * 0.9, 190], at: [Math.cos(face) * (apothem + 30), Math.sin(face) * (apothem + 30), ringZ], color: DARK, rotate: [0, 0, face] },
-      { size: [190, 170, 200], at: [cx, cy, ringZ + 90], color: DARK, rotate: [0, 0, corner], taper: [0.6, 0.6] },
-      { size: [200, 180, 180], at: [cx, cy, ringZ - 90], color: HULL, rotate: [0, 0, corner], windows: true },
-      { size: [206, 26, 100], at: [cx, cy, ringZ - 90], color: TRIM, rotate: [0, 0, corner] },
-    );
-    lights.push({ size: [6, beam * 0.8, 6], at: [Math.cos(face) * (apothem - 46), Math.sin(face) * (apothem - 46), ringZ], color: "#7fe0ff", rotate: [0, 0, face] });
-    // Spokes start inside the hub.
-    if (i % 2 === 0) {
-      const inner = 260;
-      const size = RING_RADIUS - inner;
-      const at = inner + size / 2;
-      hull.push({ size: [size, 46, 60], at: [Math.cos(corner) * at, Math.sin(corner) * at, ringZ], color: DARK, rotate: [0, 0, corner] });
+/** Buoys that mark the way to a station without a tunnel. */
+function placeBuoys(kit: StationKit): void {
+  const { gate, berths } = kit.layout;
+  for (let z = 820; z < gate - 60; z += 90) {
+    for (const side of [-1, 1]) kit.light([5, 5, 5], [side * 150, berths[0]!.position.y, z], side < 0 ? RED : GREEN);
+  }
+}
+
+/** The area that contains all berths, and how high the decks below them are. */
+function padsOf(kit: StationKit) {
+  const spots = kit.layout.berths.map(({ position }) => position);
+  return {
+    top: Math.min(...spots.map(({ y }) => y)) - 9,
+    side: Math.max(...spots.map(({ x }) => Math.abs(x))),
+    back: Math.min(...spots.map(({ z }) => z)),
+    front: Math.max(...spots.map(({ z }) => z)),
+  };
+}
+
+/** One wide deck for all ships. */
+function buildTerrace(kit: StationKit): void {
+  buildCore(kit, kit.whole(3, 4), kit.between(240, 320));
+  const { alt, dark, trim, glow } = kit.palette;
+  const { top, side, back, front } = padsOf(kit);
+  const [half, from, to] = [side + 65, 150, front + 60];
+  const middle = (from + to) / 2;
+  kit.add([half * 2, 20, to - from], [0, top - 10, middle], alt, "deck");
+  kit.add([half * 2 - 16, 26, to - from - 16], [0, top - 32, middle], dark, "machinery");
+  kit.add([half * 2 + 6, 8, 6], [0, top - 7, to], "#ffffff", "hazard", { grain: 0.3 });
+  kit.light([half * 1.6, 3, 3], [0, top - 2, to + 4], glow);
+  for (const sign of [-1, 1]) {
+    kit.add([6, 8, to - from], [sign * half, top - 7, middle], trim, "paint");
+    kit.light([3, 3, to - back + 40], [sign * (half + 4), top - 2, (back - 40 + to) / 2], glow);
+    kit.beam([sign * half * 0.7, top - 40, to - 80], [sign * 60, top - 240, 90], 24, 24, dark, "lattice", { grain: 0.3 });
+    // A hut and some cargo at the edge.
+    kit.add([36, 30, 60], [sign * (half - 24), top + 15, 260], kit.color(), "paint", { windows: true });
+    for (let i = 0; i < 6; i++) kit.crates([sign * (half - kit.between(12, 60)), top, kit.between(300, back - 45)], 9);
+  }
+  for (const berth of kit.layout.berths) kit.pad(berth);
+  placeBuoys(kit);
+}
+
+/** A long and narrow pier with ships on both sides. */
+function buildPier(kit: StationKit): void {
+  buildCore(kit, kit.whole(2, 3), kit.between(300, 380));
+  const { alt, dark, trim, glow } = kit.palette;
+  const { top, front } = padsOf(kit);
+  const [from, to] = [150, front + 90];
+  const middle = (from + to) / 2;
+  kit.add([46, 22, to - from], [0, top - 11, middle], alt, "deck", { grain: 0.5 });
+  kit.add([34, 30, to - from - 10], [0, top - 36, middle], dark, "lattice", { grain: 0.4 });
+  for (const side of [-1, 1]) kit.light([2, 2, to - from - 60], [side * 22, top + 1, middle], glow);
+  for (const berth of kit.layout.berths) {
+    const { x, z } = berth.position;
+    kit.pad(berth);
+    kit.beam([0, top - 16, z], [x, top - 16, z], 26, 14, trim, "plates", { grain: 0.4 });
+  }
+  for (let z = 230; z < front; z += 125) kit.tank([0, top - 85, z], 60, 120);
+  placeBuoys(kit);
+}
+
+/** Single platforms at different heights, each at the end of its own arm. */
+function buildMast(kit: StationKit): void {
+  buildCore(kit, kit.whole(4, 5), kit.between(170, 230));
+  const { alt, dark } = kit.palette;
+  for (const berth of kit.layout.berths) {
+    const { x, y, z } = berth.position;
+    const root = x * 0.3;
+    kit.pad(berth);
+    kit.column([x, y - 19, z], -1, 40, 40, 34, dark, "machinery", { sides: 8, taper: [0.5, 0.5], grain: 0.5 });
+    kit.beam([root, y - 30, 60], [x, y - 30, z], 20, 18, alt, "plates", { grain: 0.5 });
+    kit.beam([root, y - 130, 60], [x, y - 44, z - 14], 12, 12, dark, "lattice", { grain: 0.2 });
+    kit.strip([root, y - 20, 100], [x, y - 20, z - 34], 2);
+  }
+  placeBuoys(kit);
+}
+
+// Medium stations: a hub around the hall.
+
+/** The hub in a large wheel. */
+function buildRing(kit: StationKit): void {
+  const hub = buildHub(kit, 90);
+  for (const up of [-1, 1] as const) {
+    const roof = up * (hub.y + 5);
+    kit.tower([0, roof, -150], up, kit.between(300, 380), kit.whole(2, 4), up > 0 ? [170, 250] : [130, 190]);
+    for (const side of [-1, 1]) {
+      if (kit.chance(0.5)) kit.tower([side * 260, roof, kit.between(-350, 150)], up, 120, 2, [80, 160]);
     }
   }
+  kit.ring(1_430, -140, 2 * kit.whole(3, 6), kit.between(80, 105), hub);
+  if (kit.chance(0.45)) {
+    kit.ring(kit.between(820, 1_000), -140 - kit.between(150, 260), 2 * kit.whole(3, 5), 60, hub);
+  }
+  finishMedium(kit, hub);
+}
 
-  // Solar panels on booms behind the ring.
+/** Tall towers up and down, and arms to all sides but the front. */
+function buildSpire(kit: StationKit): void {
+  const hub = buildHub(kit, 90);
+  const { dark, trim } = kit.palette;
+  const z = -120;
+  for (const up of [-1, 1] as const) {
+    const base = up * (hub.y + 5);
+    const width = kit.between(380, 470);
+    const foot = { sides: 8, taper: [0.8, 0.8] } as const;
+    kit.column([0, base, z], up, width * 1.35, width * 1.35, 60, dark, "machinery", foot);
+    kit.tower([0, base + up * 60, z], up, width, kit.whole(3, 4), [190, 250]);
+    const collar = base + up * kit.between(200, 420);
+    const disc = { sides: 16, windows: true, taper: [0.9, 0.9] } as const;
+    kit.column([0, collar, z], up, 760, 760, 50, kit.color(), "plates", disc);
+    kit.column([0, collar + up * 50, z], up, 640, 640, 18, trim, "solar", { sides: 16 });
+  }
+  const arms = kit.whole(3, 6);
+  for (let i = 0; i < arms; i++) {
+    // 0 is the front, where ships come from.
+    const angle = Math.PI * (0.4 + (1.2 * i) / (arms - 1));
+    const [sin, cos] = [Math.sin(angle), Math.cos(angle)];
+    const away = kit.between(1_050, 1_350);
+    const inner = edgeOf({ x: cos > 0 ? hub.front : -hub.back, y: hub.x }, angle) - 15;
+    kit.beam([sin * inner, 0, cos * inner], [sin * away, 0, cos * away], 60, 70, dark, "lattice", { grain: 0.5 });
+    for (const up of [-1, 1] as const) {
+      const tip: Triple = [sin * away, up * 40, cos * away];
+      kit.tower(tip, up, kit.between(150, 210), kit.whole(1, 3), [90, 160]);
+    }
+    const surface = kit.pick(["paint", "plates", "glass"] as const);
+    kit.column([sin * away, -45, cos * away], 1, 280, 280, 90, kit.color(), surface, { sides: 8, windows: true });
+  }
+  finishMedium(kit, hub);
+}
+
+/** Long drums tied to the hub. */
+function buildCluster(kit: StationKit): void {
+  const hub = buildHub(kit, 90);
+  const { dark, trim, glow } = kit.palette;
+  const count = kit.whole(5, 8);
+  const turn = kit.between(0, 1);
+  for (let i = 0; i < count; i++) {
+    const angle = ((i + turn) / count) * 2 * Math.PI;
+    const width = kit.between(230, 370);
+    const edge = edgeOf(hub, angle);
+    const away = edge + width * 0.5 + kit.between(110, 330);
+    const [x, y] = [Math.cos(angle) * away, Math.sin(angle) * away];
+    const z = kit.between(-330, 0);
+    const length = kit.between(620, 1_100);
+    const surface = kit.pick(["plates", "paint", "ribbed", "glass", "tiles"] as const);
+    const sides = kit.pick([8, 10, 12]);
+    kit.add([width, width, length], [x, y, z], kit.color(), surface, { sides, windows: true });
+    for (const end of [-1, 1]) {
+      const rim = end > 0 ? trim : dark;
+      kit.add([width * 1.08, width * 1.08, 40], [x, y, z + (end * length) / 2], rim, "machinery", { sides });
+      kit.add([width * 0.7, width * 0.7, 50], [x, y, z + end * (length / 2 + 40)], kit.color(), "tiles", { sides });
+      const tie = z + end * 150;
+      const wall: Triple = [Math.cos(angle) * (edge - 15), Math.sin(angle) * (edge - 15), tie];
+      kit.beam(wall, [x, y, tie], 50, 60, dark, "lattice", { grain: 0.4 });
+    }
+    kit.light([width * 0.4, 6, 6], [x, y, z + length / 2 + 68], glow);
+  }
+  const up = kit.pick([-1, 1] as const);
+  kit.tower([0, up * (hub.y + 5), -450], up, 220, kit.whole(3, 4), [150, 240]);
+  finishMedium(kit, hub);
+}
+
+function finishMedium(kit: StationKit, hub: Hub): void {
+  const { dark } = kit.palette;
+  // The reactor.
+  const z = hub.back - 150;
+  const reactor = { rotate: [0, Math.PI, 0], taper: [0.6, 0.6], sides: kit.pick([4, 8]) } as const;
+  kit.add([520, 400, 220], [0, 0, z], dark, "machinery", reactor);
+  kit.light([180, 120, 6], [0, 0, z - 114]);
+  if (kit.chance(0.7)) {
+    const [panels, width] = [kit.whole(3, 5), kit.between(300, 460)];
+    for (const side of [-1, 1]) kit.solarWing([side * 200, 0, z], side, 1_000, panels, width);
+  }
+  placeDishes(kit, hub, kit.whole(2, 5), [70, 150]);
+  scatter(kit, hub, 70, 1);
+}
+
+/** On the roof and below. */
+function placeDishes(kit: StationKit, hub: Hub, count: number, width: readonly [number, number]): void {
+  for (let i = 0; i < count; i++) {
+    const up = kit.pick([-1, 1]);
+    const direction = new Vector3(kit.between(-1, 1), up * kit.between(0.5, 1), kit.between(-0.4, 1));
+    const z = kit.between(hub.back + 60, hub.front - 60);
+    kit.dish([kit.between(-0.85, 0.85) * hub.x, up * hub.y, z], kit.between(...width), direction);
+  }
+}
+
+/** Small structures on the roof and below. */
+function scatter(kit: StationKit, hub: Hub, count: number, scale: number): void {
+  for (let i = 0; i < count; i++) {
+    const [w, h, d] = [kit.between(20, 90) * scale, kit.between(20, 60) * scale, kit.between(20, 110) * scale];
+    const y = kit.pick([-1, 1]) * (hub.y + h / 2);
+    const at: Triple = [kit.between(-1, 1) * (hub.x - w / 2), y, kit.between(hub.back + d, hub.front - d)];
+    const surface = kit.pick(["machinery", "plates", "ribbed", "foil", "cargo", "paint"] as const);
+    kit.add([w, h, d], at, kit.color(), surface, { grain: 0.5 });
+  }
+}
+
+// Large stations: several times the size of the others.
+
+/** Several rings around a hub that carries a town. */
+function buildCitadel(kit: StationKit): void {
+  const hub = buildHub(kit, 160);
+  const rings = kit.whole(2, 3);
+  for (let i = 0; i < rings; i++) {
+    const radius = 2_050 + (i * 1_900) / (rings - 1);
+    kit.ring(radius, -350 + kit.between(-250, 250), 2 * kit.whole(5, 9), kit.between(110, 160) + i * 20, hub);
+  }
+  for (const up of [-1, 1] as const) {
+    const roof = up * hub.y;
+    const height = up > 0 ? 900 : 550;
+    kit.city(roof, up, 90, placeOn(kit, hub), (x) => height * (1 - 0.7 * Math.abs(x / hub.x)), [70, 210]);
+    kit.tower([0, roof, -300], up, kit.between(420, 560), kit.whole(4, 5), up > 0 ? [420, 520] : [260, 360]);
+  }
+  finishLarge(kit, hub);
+}
+
+/** Two huge discs above and below the hub, with cities on them. */
+function buildDisc(kit: StationKit): void {
+  const hub = buildHub(kit, 160);
+  const { hull, alt, dark, trim, glow } = kit.palette;
+  const z = -700;
+  const sides = kit.pick([8, 12, 24]);
+  for (const up of [-1, 1] as const) {
+    const radius = up > 0 ? kit.between(2_700, 3_250) : kit.between(1_500, 2_500);
+    const base = up * (hub.y + 40);
+    const slab = (y: number, share: number, thick: number) =>
+      [[0, base + up * y, z] as const, up, radius * share, radius * share, thick] as const;
+    kit.column(...slab(0, 2, 170), hull, "plates", { sides, windows: true, grain: 2 });
+    kit.column(...slab(60, 2.06, 50), dark, "machinery", { sides, grain: 2 });
+    kit.column(...slab(170, 1.88, 26), alt, "deck", { sides, grain: 3 });
+    kit.column(...slab(170, 0.9, 110), trim, "tiles", { sides, windows: true, grain: 2 });
+    for (let i = 0; i < sides; i++) {
+      const angle = (i / sides) * 2 * Math.PI;
+      const [sin, cos] = [Math.sin(angle), Math.cos(angle)];
+      const inner = 1_250;
+      // Girders under the overhang.
+      if (radius > inner + 200) {
+        const to: Triple = [sin * radius * 0.97, base, z + cos * radius * 0.97];
+        kit.beam([sin * inner, base, z + cos * inner], to, 70, 60, dark, "lattice");
+      }
+      kit.light([20, 20, 20], [sin * radius * 1.03, base + up * 85, z + cos * radius * 1.03], glow);
+      // Avenues.
+      const avenue: Triple = [sin * radius * 0.7, base + up * 198, z + cos * radius * 0.7];
+      kit.light([8, 3, radius * 0.4], avenue, glow, [0, angle, 0]);
+    }
+    const centre = radius * 0.45;
+    const place = () => {
+      const angle = kit.between(0, 2 * Math.PI);
+      const away = centre + (radius * 0.9 - centre) * kit.between(0, 1) ** 1.3;
+      return [Math.sin(angle) * away, z + Math.cos(angle) * away] as const;
+    };
+    const height = (x: number, at: number) => (up > 0 ? 800 : 480) * (1.15 - Math.hypot(x, at - z) / radius);
+    kit.city(base + up * 190, up, up > 0 ? 330 : 170, place, height, [70, 230]);
+    const middle = base + up * 270;
+    kit.tower([0, middle, z], up, radius * 0.3, kit.whole(3, 4), up > 0 ? [420, 560] : [250, 380]);
+    for (let i = 0; i < 5; i++) {
+      const angle = (i / 5) * 2 * Math.PI + 0.3;
+      const at: Triple = [Math.sin(angle) * radius * 0.32, middle, z + Math.cos(angle) * radius * 0.32];
+      kit.tower(at, up, 260, 3, up > 0 ? [250, 420] : [130, 250]);
+    }
+  }
+  finishLarge(kit, hub);
+}
+
+/** A spine behind the hub, with frames around ships that are being built. */
+function buildDockyard(kit: StationKit): void {
+  const hub = buildHub(kit, 160);
+  const { hull, alt, dark, trim, glow } = kit.palette;
+  const end = -4_000;
+  for (const y of [-230, 230]) {
+    kit.beam([0, y, hub.back + 10], [0, y, end], 170, 130, alt, "plates", { windows: true });
+  }
+  kit.beam([0, 0, hub.back + 10], [0, 0, end], 90, 330, dark, "lattice", { grain: 2 });
+  const frames = kit.whole(4, 6);
+  const sides = kit.pick([6, 8, 10]);
+  const step = (hub.back - end - 300) / frames;
+  const zOf = (frame: number) => hub.back - 250 - frame * step;
+  for (let i = 0; i <= frames; i++) {
+    const widest = Math.min(1_350, Math.sqrt(4_250 ** 2 - zOf(i) ** 2) - 250);
+    kit.ring(widest * kit.between(0.85, 1), zOf(i), sides, 70, { x: 85, y: 290 });
+  }
+  // Unfinished hulls between the frames, on both sides of the spine.
+  for (let i = 0; i < frames; i++) {
+    for (const side of [-1, 1]) {
+      if (kit.chance(0.2)) continue;
+      const z = zOf(i + 0.5);
+      const x = side * kit.between(430, 560);
+      const width = kit.between(130, 230);
+      const length = step * kit.between(0.8, 1.3);
+      const done = kit.between(0.3, 0.8);
+      const plated: Triple = [x, 0, z + (length * (1 - done)) / 2];
+      const surface = kit.pick(["plates", "paint", "tiles"] as const);
+      kit.add([width, width * 0.8, length * done], plated, hull, surface, { sides: 8, taper: [0.7, 0.6] });
+      kit.add([width * 0.85, width * 0.65, length], [x, 0, z], dark, "lattice", { sides: 8 });
+      kit.beam([side * 40, 0, z], [x, 0, z], 40, 40, "#ffffff", "hazard");
+      kit.light([14, 14, length * 0.8], [x, width * 0.8, z], "#ffe2a0");
+    }
+  }
+  const engine = { sides: 12, rotate: [0, Math.PI, 0], taper: [0.7, 0.7], grain: 2 } as const;
+  kit.add([760, 760, 260], [0, 0, end + 60], dark, "machinery", engine);
+  kit.light([330, 330, 20], [0, 0, end - 75], glow);
+  for (const up of [-1, 1] as const) {
+    const roof = up * hub.y;
+    kit.city(roof, up, 60, placeOn(kit, hub), () => (up > 0 ? 420 : 260), [90, 260]);
+    for (const side of [-1, 1]) {
+      const at: Triple = [side * hub.x * 0.6, roof, kit.between(-700, 600)];
+      kit.tower(at, up, kit.between(260, 360), kit.whole(3, 4), [260, 420]);
+    }
+  }
+  // Arms with containers.
   for (const side of [-1, 1]) {
-    hull.push({ size: [1_050, 24, 24], at: [side * 625, 0, -600], color: DARK });
     for (let i = 0; i < 3; i++) {
-      hull.push({ size: [230, 6, 420], at: [side * (430 + i * 260), 0, -600], color: "#24406e", rotate: [side * 0.25, 0, 0] });
+      const z = hub.back + 350 + i * 750;
+      const reach = kit.between(1_900, 2_900);
+      kit.beam([side * (hub.x - 15), 0, z], [side * reach, 0, z], 110, 130, trim, "lattice");
+      for (let x = hub.x + 260; x < reach - 100; x += 230) {
+        for (const up of [-1, 1]) {
+          if (kit.chance(0.2)) continue;
+          const size = [200, kit.between(120, 260), kit.between(260, 440)] as const;
+          kit.add(size, [side * x, up * (60 + size[1] / 2), z], kit.pick(CARGO_COLORS), "cargo");
+        }
+      }
+      kit.light([24, 24, 24], [side * (reach + 12), 0, z], RED);
     }
   }
+  finishLarge(kit, hub);
+}
 
-  // Small structures on the outside of the hub.
-  for (let i = 0; i < 90; i++) {
-    const size = [20 + random() * 80, 10 + random() * 36, 20 + random() * 110] as const;
-    const z = rear + 60 + random() * (depth - 160);
-    const side = random() < 0.5 ? -1 : 1;
-    const color = random() < 0.12 ? TRIM : random() < 0.5 ? DARK : HULL;
-    hull.push({ size, at: [(random() - 0.5) * (outerX * 2 - 110), side * (outerY + size[1] / 2 - 2), z], color });
-  }
+/** Random places on the roof of a hub. */
+function placeOn(kit: StationKit, hub: Hub) {
+  return () => [kit.between(-0.9, 0.9) * hub.x, kit.between(hub.back + 120, hub.front - 120)] as const;
+}
 
-  return { hull: buildBlocks(hull, 180), lights: buildBlocks(lights, 180) };
+function finishLarge(kit: StationKit, hub: Hub): void {
+  scatter(kit, hub, 130, 1.8);
+  placeDishes(kit, hub, kit.whole(3, 6), [160, 330]);
 }

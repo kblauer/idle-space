@@ -59,12 +59,13 @@ function adjust(cargo: Cargo, item: ItemId, amount: number): Cargo {
   return units + amount > 0 ? { ...rest, [item]: units + amount } : rest;
 }
 
-/** Carries out an order. Gives no more than fits into the hold, and takes no more than there is. */
+/** Carries out an order. `others` are the flights of all other ships. Gives no more than fits into the hold, and takes no more than there is. */
 export function debug(
   order: DebugOrder,
   shipId: string,
   assets: Assets,
   now: number,
+  others: readonly Flight[] = [],
 ): { flight?: Flight; assets: Assets } {
   switch (order.kind) {
     case "credits":
@@ -80,7 +81,7 @@ export function debug(
       return { assets: { ...stopped, cargo: adjust(stopped.cargo, item, Math.min(amount, room)) } };
     }
     case "teleport":
-      return { flight: parkedAt(findPlace(order.placeId) as Place, shipId, now), assets: leaveWork(assets, now) };
+      return { flight: parkedAt(findPlace(order.placeId) as Place, shipId, now, others), assets: leaveWork(assets, now) };
     case "jump": {
       const { systemId, position } = order;
       return {

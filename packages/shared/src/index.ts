@@ -13,5 +13,6 @@ export * from "./modules";
 export * from "./protocol";
 export * from "./random";
 export * from "./station";
+export * from "./stationLayout";
 export * from "./universe";
 export * from "./vec";

@@ -535,6 +535,13 @@ canvas {
   stroke-width: 0.25;
 }
 
+.chart-galaxy {
+  overflow: hidden;
+  touch-action: none;
+  user-select: none;
+  cursor: grab;
+}
+
 /* A band of rocks rather than a line. */
 .chart .orbit-asteroids {
   stroke: #4a463f;

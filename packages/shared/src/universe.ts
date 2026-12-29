@@ -1,4 +1,6 @@
+import { generateSystems } from "./galaxy";
 import { createRandom, hash } from "./random";
+import { berthAt, chooseBerth, createLayout, type StationLayout, type StationSize, type StationVariant } from "./stationLayout";
 import { add, distance, dot, length, normalize, scale, sub, type Vec3 } from "./vec";
 
 // All positions and sizes are in metres. Each system has its star at the origin.
@@ -25,11 +27,10 @@ export interface Planet extends PlaceBase {
   kind: "planet";
   type: PlanetType;
 }
-/** Decides how many factories fit in. */
-export type StationSize = "small" | "medium" | "large";
 export interface Station extends PlaceBase {
   kind: "station";
   size: StationSize;
+  layout: StationLayout;
   /** Rotation around the y axis. The entrance faces (sin, 0, cos) of it. */
   facing: number;
   /** The planet it orbits. */
@@ -50,26 +51,18 @@ export interface StarSystem {
   places: readonly Place[];
 }
 
-/** Stations are about 3 km across. No part of the model may reach beyond this. */
-export const STATION_RADIUS = 1_800;
-/** Ships line up here, straight in front of the entrance, before docking and after undocking. */
-export const GATE_DISTANCE = 2_200;
-/**
- * The hollow docking bay, in station coordinates: open towards +z, which is
- * the only way in or out. The model must match it.
- */
-export const BAY = { halfWidth: 130, halfHeight: 70, back: -200, front: 500 } as const;
-
-interface StationSpec {
+export interface StationSpec {
   id: string;
   name: string;
   size: StationSize;
+  /** Random by default. */
+  variant?: StationVariant;
   /** Distance from the planet's centre in planet radii. */
   orbit: number;
   /** Degrees between the station and the sun, seen from the planet. */
   phase: number;
 }
-interface PlanetSpec {
+export interface PlanetSpec {
   id: string;
   name: string;
   type: PlanetType;
@@ -83,7 +76,7 @@ interface PlanetSpec {
   phase: number;
   stations?: StationSpec[];
 }
-interface SystemSpec {
+export interface SystemSpec {
   id: string;
   name: string;
   galaxyPosition: Vec3;
@@ -188,6 +181,7 @@ function buildSystem(spec: SystemSpec): StarSystem {
       const angle = sunward + station.phase;
       const center = add(position, polar(radius * station.orbit, angle, radius * 0.1));
       // Ships leave with the planet in view, but beside their path.
+      const layout = createLayout(station.id, station.size, station.variant);
       const facing = radians(90 - (angle + 180 + 35));
       places.push({
         kind: "station",
@@ -196,11 +190,12 @@ function buildSystem(spec: SystemSpec): StarSystem {
         name: station.name,
         size: station.size,
         color: "#9fb4c7",
-        radius: STATION_RADIUS,
+        radius: layout.radius,
+        layout,
         position: center,
         facing,
         parentId: planet.id,
-        rest: add(center, { x: Math.sin(facing) * GATE_DISTANCE, y: 0, z: Math.cos(facing) * GATE_DISTANCE }),
+        rest: add(center, { x: Math.sin(facing) * layout.gate, y: 0, z: Math.cos(facing) * layout.gate }),
       });
     }
   }
@@ -222,7 +217,8 @@ function buildSystem(spec: SystemSpec): StarSystem {
   return { id: systemId, name, galaxyPosition, star: starPlace, places };
 }
 
-export const SYSTEMS: readonly StarSystem[] = [
+/** The oldest ones. `generateSystems` adds many more around them. */
+const CORE: readonly StarSystem[] = [
   buildSystem({
     id: "meridian",
     name: "Meridian",
@@ -239,7 +235,7 @@ export const SYSTEMS: readonly StarSystem[] = [
         orbit: 0.95,
         angle: 35,
         phase: 60,
-        stations: [{ id: "haven", name: "Haven Station", size: "medium", orbit: 2, phase: 75 }],
+        stations: [{ id: "haven", name: "Haven Station", size: "medium", variant: "ring", orbit: 2, phase: 75 }],
       },
       { id: "frostfall", name: "Frostfall", type: "ice", color: "#8fd0e8", radiusKm: 5_100, orbit: 3.9, angle: 310, phase: 160 },
       {
@@ -320,6 +316,11 @@ export const SYSTEMS: readonly StarSystem[] = [
   }),
 ];
 
+export const SYSTEMS: readonly StarSystem[] = [
+  ...CORE,
+  ...generateSystems(CORE.map(({ galaxyPosition }) => galaxyPosition)).map(buildSystem),
+];
+
 export const START_STATION_ID = "haven";
 
 const systemsById = new Map<unknown, StarSystem>(SYSTEMS.map((system) => [system.id, system]));
@@ -350,26 +351,25 @@ export function toStation({ position, facing }: Station, point: Vec3): Vec3 {
   return { x: x * cos - z * sin, y, z: x * sin + z * cos };
 }
 
-/** Where a ship stands in the docking bay, in station coordinates. Derived from its id so that ships spread out. */
-export function berthOf(shipId: string): Vec3 {
-  const slot = hash(shipId) % 40;
-  return {
-    x: -90 + (slot % 4) * 60,
-    y: slot >= 20 ? 28 : -38,
-    z: -50 + (Math.floor(slot / 4) % 5) * 75,
-  };
-}
-
-/** Where a ship ends its trip to a place. Pilots gather close enough to see each other. */
-export function parkingSpot(place: Place, shipId: string): Vec3 {
-  if (place.kind === "station") return fromStation(place, berthOf(shipId));
+/**
+ * Where a ship ends its trip to a place. Pilots gather close enough to see each other. `taken` are the berths of others
+ * if the place is a station.
+ */
+export function parkingSpot(place: Place, shipId: string, taken: readonly Vec3[] = []): Vec3 {
+  if (place.kind === "station") {
+    const others = taken.map((spot) => toStation(place, spot));
+    return fromStation(place, chooseBerth(place.layout, shipId, others).position);
+  }
   const seed = hash(shipId);
   return add(place.rest, polar(120 + (Math.floor(seed / 360) % 5) * 90, seed % 360, (seed % 7) * 15 - 45));
 }
 
 /** The direction a ship faces when it waits at a place. */
 export function parkedHeading(place: Place, position: Vec3): Vec3 {
-  if (place.kind === "station") return { x: Math.sin(place.facing), y: 0, z: Math.cos(place.facing) };
+  if (place.kind === "station") {
+    const angle = place.facing + (berthAt(place.layout, toStation(place, position))?.yaw ?? 0);
+    return { x: Math.sin(angle), y: 0, z: Math.cos(angle) };
+  }
   return normalize(sub(place.position, position));
 }
 

@@ -6,6 +6,7 @@ import {
   BLUEPRINT_LIMIT,
   type BlueprintResult,
   CLOSE_REPLACED,
+  endOf,
   findPlace,
   type Flight,
   GALAXY_ROOM,
@@ -105,6 +106,21 @@ it("shows pilots each other's trips", async () => {
   await a.room.leave();
   await vi.waitFor(() => expect(b.room.state.ships.get(a.playerId)).toBeUndefined());
   await b.room.leave();
+});
+
+it("gives every docked ship a berth of its own, and shows what it is armed with", async () => {
+  const railgun = { module: "railgun", x: 0, y: 5, turns: 0 } as const;
+  const pod = { module: "cargoPod", x: 5, y: 5, turns: 0 } as const;
+  const watcher = await join(await newPilot());
+  const pilots = [watcher];
+  for (let i = 0; i < 5; i++) pilots.push(await join(await newPilot({ fitting: [railgun, pod] })));
+  await vi.waitFor(() => expect(watcher.room.state.ships.size).toBeGreaterThanOrEqual(pilots.length));
+  const berths = pilots.map(({ playerId }) => JSON.stringify(endOf(flightOf(watcher.room, playerId))));
+  expect(new Set(berths).size).toBe(pilots.length);
+  const mountsOf = (id: string) => JSON.parse(watcher.room.state.ships.get(id).mounts);
+  expect(mountsOf(pilots[1]!.playerId)).toEqual([railgun]);
+  expect(mountsOf(watcher.playerId)).toEqual([]);
+  await Promise.all(pilots.map(({ room }) => room.leave()));
 });
 
 it("resumes the same trip after reconnecting", async () => {

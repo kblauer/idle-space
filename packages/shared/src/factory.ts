@@ -1,6 +1,6 @@
 import type { Square } from "./fitting";
 import { isItemId, type ItemId, ITEMS, type MachineId, MACHINES } from "./items";
-import type { StationSize } from "./universe";
+import type { StationSize } from "./stationLayout";
 
 /** Squares of every factory floor. */
 export const FLOOR_WIDTH = 20;
