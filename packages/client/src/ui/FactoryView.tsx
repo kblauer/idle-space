@@ -18,6 +18,7 @@ import {
   turned,
 } from "@idle/shared";
 import { type ReactNode, useEffect, useEffectEvent, useRef, useState } from "react";
+import { play } from "../audio";
 import { orders } from "../net/connection";
 import { useGame } from "../net/store";
 import { ACTIONS, type FactoryAction, factoryActionOf, isRightClickBound, useBindings } from "./bindings";
@@ -130,6 +131,7 @@ export function FactoryView({ stationId, index, docked, now, online }: FactoryVi
   const change = (next: Layout) => {
     const before = current();
     if (next === before) return;
+    play(next.length > before.length ? "place" : next.length < before.length ? "remove" : "change");
     const line = stroke.current;
     // During a stroke, belts can lead into machines that they only pass.
     if (!line) setDraft(factory, chooseRecipes(next, before), before);
@@ -326,10 +328,15 @@ export function FactoryView({ stationId, index, docked, now, online }: FactoryVi
   };
   const step = (go: typeof undo) => {
     endStroke();
+    play("change");
     go(factory, current());
   };
   const paste = () => clipboard && place(clipboard);
-  const build = () => canBuild && orders.design({ factory: index, layout });
+  const build = () => {
+    if (!canBuild) return;
+    play("build");
+    orders.design({ factory: index, layout });
+  };
 
   const run = (action: FactoryAction) => {
     switch (action) {

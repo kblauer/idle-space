@@ -1,5 +1,6 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
+import { startAudio } from "./audio";
 import { connect } from "./net/connection";
 import { Scene } from "./scene/Scene";
 import "@fontsource/chakra-petch/latin-400.css";
@@ -17,4 +18,5 @@ createRoot(document.getElementById("root")!).render(
   </StrictMode>,
 );
 
+startAudio();
 void connect();

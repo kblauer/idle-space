@@ -119,15 +119,17 @@ test("a pilot undocks, steers by hand, and picks another system on the map", asy
   await context.close();
 });
 
-test("a pilot rebinds a key, and it is kept after a reload", async ({ browser }) => {
+test("a pilot rebinds a key and changes the volume, and both are kept after a reload", async ({ browser }) => {
   test.slow();
   const { context, page, errors } = await launchPilot(browser);
   const settings = page.getByRole("dialog", { name: "Settings" });
   const map = page.getByRole("dialog", { name: "Map" });
   const mapKey = settings.getByRole("button", { name: /^Main key for Open or close map/ });
   const throttleKey = settings.getByRole("button", { name: /^Main key for Throttle up/ });
+  const music = settings.getByRole("slider", { name: "Music volume" });
 
   await page.getByRole("button", { name: "Settings" }).click();
+  await music.fill("0.2");
   await mapKey.click();
   await page.keyboard.press("Escape");
   await expect(mapKey).toHaveText("M");
@@ -159,6 +161,7 @@ test("a pilot rebinds a key, and it is kept after a reload", async ({ browser })
   await expect(map).toBeHidden();
 
   await page.getByRole("button", { name: "Settings" }).click();
+  await expect(music).toHaveValue("0.2");
   await settings.getByRole("button", { name: "Restore defaults" }).click();
   await expect(mapKey).toHaveText("M");
   await expect(throttleKey).toHaveText("W");

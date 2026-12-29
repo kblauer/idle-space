@@ -57,6 +57,12 @@ Drag to look around, and scroll or pinch to zoom. Click anything in view, or ope
 At the helm, `W`/`S` set the throttle, `A`/`D` and the arrow keys steer, and `X` cuts the throttle. Keys can be
 changed under **Settings** and are saved in the browser.
 
+## Sound
+
+Music and effects are synthesized in the browser by `packages/client/src/audio`, so there are no audio files. The music
+is composed while it plays: each system has its own key, and stations, factories and drives change the mood. Volumes are
+under **Settings**. Browsers allow sound only after the first click or key, and it pauses while the tab is hidden.
+
 ## Windows
 
 Everything in the menu opens in a window of its own. Several can be open at once: drag them by their title, and resize them

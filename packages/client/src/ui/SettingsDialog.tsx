@@ -1,4 +1,6 @@
 import { useEffect, useState } from "react";
+import { play } from "../audio";
+import { type Channel, setVolume, useVolume } from "../audio/volume";
 import {
   type Action,
   ACTIONS,
@@ -21,12 +23,41 @@ import { resetWindows } from "./windows";
 export function SettingsDialog() {
   return (
     <Window id="settings" title="Settings">
+      <Sound />
       <WindowSection title="Windows">
         <p className="muted">Drag a window by its title, and resize it at its lower right corner.</p>
         <Button onClick={resetWindows}>Reset window layout</Button>
       </WindowSection>
       <Controls />
     </Window>
+  );
+}
+
+const CHANNELS: Record<Channel, string> = { music: "Music", effects: "Effects" };
+
+function Sound() {
+  const volume = useVolume();
+  return (
+    <WindowSection title="Sound">
+      {(Object.keys(CHANNELS) as Channel[]).map((channel) => (
+        <label key={channel} className="volume">
+          <span>{CHANNELS[channel]}</span>
+          <input
+            type="range"
+            min={0}
+            max={1}
+            step={0.05}
+            value={volume[channel]}
+            aria-label={`${CHANNELS[channel]} volume`}
+            onChange={(event) => {
+              setVolume(channel, event.target.valueAsNumber);
+              if (channel === "effects") play("change");
+            }}
+          />
+          <span>{Math.round(volume[channel] * 100)}%</span>
+        </label>
+      ))}
+    </WindowSection>
   );
 }
 
