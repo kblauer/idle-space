@@ -5,6 +5,7 @@ import { formatRate } from "./format";
 import { Button } from "./kit/Button";
 import { Dialog } from "./kit/Dialog";
 import { ItemName } from "./ItemName";
+import { pinRecipe, usePinnedRecipe } from "./pinnedRecipe";
 import { chartOf, STEP_HEIGHT, STEP_WIDTH } from "./recipeChart";
 
 interface RecipesWindowProps {
@@ -65,34 +66,38 @@ const RecipeDetail = memo(function RecipeDetail({ path, onGo }: RecipeDetailProp
     onGo(before < 0 ? [...path, item] : path.slice(0, before + 1));
   };
   const { name, recipe } = ITEMS[product];
-  const { width, height, steps, lines } = chartOf(product);
   const uses = usesOf(product);
+  const pinned = usePinnedRecipe((state) => state.item === product);
   const crumbs = useRef<HTMLOListElement>(null);
-  const scroll = useRef<HTMLDivElement>(null);
-  // Long chains do not fit on small screens. The product is on the right.
-  useEffect(() => {
-    scroll.current?.scrollTo({ left: width });
-  }, [width]);
   useEffect(() => {
     crumbs.current?.scrollTo({ left: crumbs.current.scrollWidth });
   }, [path]);
   if (!recipe) return null;
   return (
     <section className="recipe-detail" aria-label={name}>
-      <nav aria-label="Path">
-        <ol ref={crumbs} className="recipe-path">
-          {path.slice(0, -1).map((item) => (
-            <li key={item}>
-              <Button onClick={() => choose(item)}>
-                <ItemName id={item} />
-              </Button>
+      <div className="recipe-head">
+        <nav aria-label="Path">
+          <ol ref={crumbs} className="recipe-path">
+            {path.slice(0, -1).map((item) => (
+              <li key={item}>
+                <Button onClick={() => choose(item)}>
+                  <ItemName id={item} />
+                </Button>
+              </li>
+            ))}
+            <li aria-current="page">
+              <h2>{name}</h2>
             </li>
-          ))}
-          <li aria-current="page">
-            <h2>{name}</h2>
-          </li>
-        </ol>
-      </nav>
+          </ol>
+        </nav>
+        <Button
+          title="Keeps this recipe in a window on the factory floor"
+          pressed={pinned}
+          onClick={() => pinRecipe(pinned ? null : product)}
+        >
+          {pinned ? "Pinned" : "Pin"}
+        </Button>
+      </div>
       <RecipeText product={product} />
       <section className="recipe-uses" aria-label="Used to make">
         <h3>Used to make</h3>
@@ -110,54 +115,67 @@ const RecipeDetail = memo(function RecipeDetail({ path, onGo }: RecipeDetailProp
       <p className="muted">
         What keeps one {MACHINES[recipe.machine].name.toLowerCase()} busy. Numbers on the lines are units for each cycle.
       </p>
-      <div ref={scroll} className="recipe-scroll">
-        <div className="recipe-chart" style={{ width, height }} data-testid="recipe-chart">
-          <svg width={width} height={height} aria-hidden="true">
-            {lines.map(({ key, item, path }) => (
-              <path key={key} d={path} stroke={ITEMS[item].color} className="recipe-line" />
-            ))}
-            {lines.map(
-              ({ key, item, end }) =>
-                end && (
-                  <g key={key} transform={`translate(${end.x} ${end.y})`}>
-                    <path d="M-7 -4.5 0 0 -7 4.5z" fill={ITEMS[item].color} />
-                    <text x="-9" y="4">
-                      {end.units}×
-                    </text>
-                  </g>
-                ),
-            )}
-          </svg>
-          {steps.map(({ item, x, y, rate, machines }) => {
-            const machine = ITEMS[item].recipe?.machine;
-            return (
-              <button
-                key={item}
-                type="button"
-                className={item === product ? "recipe-step recipe-product" : "recipe-step"}
-                style={{
-                  left: x,
-                  top: y,
-                  width: STEP_WIDTH,
-                  height: STEP_HEIGHT,
-                  borderLeftColor: machine ? MACHINES[machine].color : "#9aa7bd",
-                }}
-                disabled={!machine || item === product}
-                onClick={() => choose(item)}
-              >
-                <ItemName id={item} />
-                <span className="muted">
-                  {machine ? `${formatCount(machines)} × ${MACHINES[machine].name}` : "Mined"}
-                </span>
-                <span className="muted">{formatRate(rate)}</span>
-              </button>
-            );
-          })}
-        </div>
-      </div>
+      <RecipeChart product={product} onChoose={choose} />
     </section>
   );
 });
+
+/** All steps from the minerals to a product. Without `onChoose` they are only shown. */
+export function RecipeChart({ product, onChoose }: { product: ItemId; onChoose?(item: ItemId): void }) {
+  const { width, height, steps, lines } = chartOf(product);
+  const scroll = useRef<HTMLDivElement>(null);
+  // Long chains do not fit on small screens. The product is on the right.
+  useEffect(() => {
+    scroll.current?.scrollTo({ left: width });
+  }, [width]);
+  return (
+    <div ref={scroll} className="recipe-scroll">
+      <div className="recipe-chart" style={{ width, height }} data-testid="recipe-chart">
+        <svg width={width} height={height} aria-hidden="true">
+          {lines.map(({ key, item, path }) => (
+            <path key={key} d={path} stroke={ITEMS[item].color} className="recipe-line" />
+          ))}
+          {lines.map(
+            ({ key, item, end }) =>
+              end && (
+                <g key={key} transform={`translate(${end.x} ${end.y})`}>
+                  <path d="M-7 -4.5 0 0 -7 4.5z" fill={ITEMS[item].color} />
+                  <text x="-9" y="4">
+                    {end.units}×
+                  </text>
+                </g>
+              ),
+          )}
+        </svg>
+        {steps.map(({ item, x, y, rate, machines }) => {
+          const machine = ITEMS[item].recipe?.machine;
+          return (
+            <button
+              key={item}
+              type="button"
+              className={item === product ? "recipe-step recipe-product" : "recipe-step"}
+              style={{
+                left: x,
+                top: y,
+                width: STEP_WIDTH,
+                height: STEP_HEIGHT,
+                borderLeftColor: machine ? MACHINES[machine].color : "#9aa7bd",
+              }}
+              disabled={!onChoose || !machine || item === product}
+              onClick={() => onChoose?.(item)}
+            >
+              <ItemName id={item} />
+              <span className="muted">
+                {machine ? `${formatCount(machines)} × ${MACHINES[machine].name}` : "Mined"}
+              </span>
+              <span className="muted">{formatRate(rate)}</span>
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
 
 const formatCount = (count: number) => count.toLocaleString("en", { maximumFractionDigits: 2 });
 

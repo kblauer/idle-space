@@ -30,6 +30,8 @@ export const MSG = {
   buyFactory: "buyFactory",
   /** Client -> server. Payload: `DesignOrder` for a factory at the station the ship is docked at. */
   design: "design",
+  /** Client -> server. Payload: `SwitchOrder` for a factory at the station the ship is docked at. */
+  switchFactory: "switchFactory",
   /** Client -> server. Payload: all `FittedModule`s that the ship should have. New ones come from the storage. */
   refit: "refit",
   /** Client -> server. Payload: `ShipId`. Trades the ship in for another one at the station it is docked at. */
@@ -88,6 +90,18 @@ export function parseDesignOrder(value: unknown): { factory: number; layout: Par
   const { factory, layout } = (value ?? {}) as Record<string, unknown>;
   const parts = parseLayout(layout);
   return parts && Number.isInteger(factory) ? { factory: factory as number, layout: parts } : undefined;
+}
+
+/** Switches a factory on or off. */
+export interface SwitchOrder {
+  /** Its place in the list of the pilot's factories at the station. */
+  factory: number;
+  on: boolean;
+}
+
+export function parseSwitchOrder(value: unknown): SwitchOrder | undefined {
+  const { factory, on } = (value ?? {}) as Record<string, unknown>;
+  return Number.isInteger(factory) && typeof on === "boolean" ? { factory: factory as number, on } : undefined;
 }
 
 function isFiniteNumber(value: unknown): value is number {

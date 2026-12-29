@@ -28,6 +28,7 @@ import {
   parseFitting,
   parseHelmOrder,
   parseName,
+  parseSwitchOrder,
   planApproach,
   planCourse,
   planHelm,
@@ -45,6 +46,7 @@ import {
   type Station,
   statsOf,
   storeCargo,
+  switchFactory,
   tradeShip,
   type Welcome,
 } from "@idle/shared";
@@ -174,7 +176,11 @@ export class GalaxyRoom extends Room<{ state: GalaxyState }> {
       const order = parseDesignOrder(payload);
       return order ? designFactory(pilot.assets, id, order.factory, order.layout, now) : null;
     });
-    this.onStationOrder(MSG.refit, ({ assets }, { id }, now, payload) => {
+    this.onStationOrder(MSG.switchFactory, ({ assets }, { id }, now, payload) => {
+      const order = parseSwitchOrder(payload);
+      return order ? switchFactory(assets, id, order.factory, order.on, now) : null;
+    });
+    this.onStationOrder(MSG.refit,({ assets }, { id }, now, payload) => {
       const fitting = parseFitting(assets.ship, payload);
       return fitting ? refitShip(assets, id, fitting, now) : null;
     });

@@ -12,6 +12,7 @@ import {
   FLOOR_HEIGHT,
   FLOOR_WIDTH,
   floorSquaresOf,
+  flowWith,
   type Holdings,
   inputsOf,
   isMachine,
@@ -34,6 +35,7 @@ import {
   storageAt,
   storeCargo,
   suitsFloor,
+  switchFactory,
   usesOf,
 } from "./index";
 
@@ -378,6 +380,36 @@ describe("owning factories", () => {
     expect(designFactory({ ...rebuilt, credits: 99 }, "haven", 0, steelMill.layout, MINUTE)).toBeNull();
   });
 
+  it("drops what was begun once no factory makes it any more", () => {
+    let assets = buyFactory(rich, haven, 0)!;
+    assets = designFactory(assets, "haven", 0, steelMill.layout, 0)!;
+    assets = storeCargo(assets, "haven", { ferrite: 24 }, 0)!;
+    // Two units of ferrite make one of steel, at 6 per minute.
+    const later = 65_000;
+    const kept = storeCargo({ ...assets, cargo: { rod: 1 } }, "haven", { rod: 1 }, later)!;
+    expect(kept.stations.haven!.storage).toEqual({ ferrite: 11, steel: 6.5, rod: 1 });
+    const rebuilt = designFactory(assets, "haven", 0, [], later)!;
+    expect(rebuilt.stations.haven!.storage).toEqual({ ferrite: 11, steel: 6 });
+  });
+
+  it("switches off and on, which keeps the machines and what was begun", () => {
+    let assets = buyFactory(rich, haven, 0)!;
+    assets = designFactory(assets, "haven", 0, steelMill.layout, 0)!;
+    assets = storeCargo(assets, "haven", { ferrite: 24 }, 0)!;
+    expect(switchFactory(assets, "haven", 0, true, 0)).toBeNull();
+    expect(switchFactory(assets, "haven", 1, false, 0)).toBeNull();
+    const off = switchFactory(assets, "haven", 0, false, 65_000)!;
+    expect(off.credits).toBe(assets.credits);
+    expect(storageAt(off.stations.haven!, 10 * MINUTE)).toEqual({ ferrite: 11, steel: 6.5 });
+    expect(flowWith(off.stations.haven!.factories, { ferrite: 11 }).net).toEqual({});
+    // Stays off when it is rebuilt.
+    const rebuilt = designFactory(off, "haven", 0, steelMill.layout.slice(0, -1), 2 * MINUTE)!;
+    expect(rebuilt.stations.haven!.factories[0]!.off).toBe(true);
+    const on = switchFactory(off, "haven", 0, true, 10 * MINUTE)!;
+    expect(on.stations.haven!.factories).toEqual([steelMill]);
+    expect(storageAt(on.stations.haven!, 11 * MINUTE).steel).toBeCloseTo(12);
+  });
+
   it("moves and sells only what is there and fits", () => {
     const assets: Assets = { ...rich, stations: { haven: { storage: { steel: 90.5 }, factories: [], since: 0 } } };
     expect(storeCargo(assets, "haven", { ferrite: 25 }, 0)).toBeNull();
@@ -385,7 +417,8 @@ describe("owning factories", () => {
     expect(loadCargo(assets, "tether", { steel: 1 }, 0)).toBeNull();
     const loaded = loadCargo(assets, "haven", { steel: 76 }, 0)!;
     expect(loaded.cargo).toEqual({ ferrite: 24, steel: 76 });
-    expect(loaded.stations.haven!.storage).toEqual({ steel: 14.5 });
+    // Nothing makes steel here, so the part of a unit would never be finished.
+    expect(loaded.stations.haven!.storage).toEqual({ steel: 14 });
     expect(sellStored(assets, "haven", { steel: 91 }, 0)).toBeNull();
     expect(sellStored(assets, "haven", { steel: 90 }, 0)!.credits).toBe(100_000 + 90 * ITEMS.steel.price);
   });
