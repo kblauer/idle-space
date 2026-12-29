@@ -1,6 +1,6 @@
 import { type Rock, rockReach, rocksOf } from "./asteroids";
 import { BASE_DRIVE, type Drive } from "./fitting";
-import { berthAt, isFree, isInside, wayIn } from "./stationLayout";
+import { berthAt, isFree, isInside, SHIP_SIZES, type ShipSize, wayIn } from "./stationLayout";
 import {
   findPlace,
   findSystem,
@@ -130,21 +130,32 @@ function berthsTaken(station: Station, others: readonly Flight[]): Vec3[] {
   return others.filter(({ destinationId }) => destinationId === station.id).map(endOf);
 }
 
-function spotAt(place: Place, shipId: string, others: readonly Flight[]): Vec3 {
-  return parkingSpot(place, shipId, place.kind === "station" ? berthsTaken(place, others) : []);
+/** Whether a station has pads that are large enough for a ship. */
+export function canDock({ layout }: Station, size: ShipSize): boolean {
+  return layout.berths.some((berth) => SHIP_SIZES.indexOf(berth.size) >= SHIP_SIZES.indexOf(size));
+}
+
+function spotAt(place: Place, shipId: string, size: ShipSize, others: readonly Flight[]): Vec3 {
+  return parkingSpot(place, shipId, size, place.kind === "station" ? berthsTaken(place, others) : []);
 }
 
 /**
  * Finds another berth for a docked ship if somebody took its own while the pilot was away, or if the station was
  * rebuilt. All other flights stay as they are.
  */
-export function returnToBerth(flight: Flight, shipId: string, now: number, others: readonly Flight[]): Flight {
+export function returnToBerth(
+  flight: Flight,
+  shipId: string,
+  now: number,
+  { size }: Drive,
+  others: readonly Flight[],
+): Flight {
   const station = dockedAt(flight, now);
   if (!station) return flight;
   const spot = endOf(flight);
   const isTaken = berthsTaken(station, others).some((other) => distance(other, spot) < 1);
   if (!isTaken && berthAt(station.layout, toStation(station, spot))) return flight;
-  return parkedAt(station, shipId, now, others);
+  return parkedAt(station, shipId, now, size, others);
 }
 
 /** True between the end of the spool-up and the arrival. Nothing can change a ship's course then. */
@@ -243,17 +254,24 @@ function ftlDurationMs(total: number): number {
   return Math.round(4_000 + 2_000 * Math.max(0, Math.log10(total / IMPULSE_RANGE)));
 }
 
-/** A flight that is already over. */
-export function parkedAt(place: Place, shipId: string, now: number, others: readonly Flight[] = []): Flight {
-  const spot = spotAt(place, shipId, others);
+/** A flight that is already over. Ends in front of a station if the ship is too large for it. */
+export function parkedAt(
+  place: Place,
+  shipId: string,
+  now: number,
+  size = BASE_DRIVE.size,
+  others: readonly Flight[] = [],
+): Flight {
+  const spot = spotAt(place, shipId, size, others);
   return {
-    destinationId: place.id,
+    destinationId: place.kind === "station" && !canDock(place, size) ? null : place.id,
     legs: [{ mode: "impulse", systemId: place.systemId, path: [spot], departAt: now, arriveAt: now }],
   };
 }
 
 /**
- * Plans the trip to a place. Null when the order has no effect, as while a drive is engaged. `others` are the flights
+ * Plans the trip to a place. Null when the order has no effect, as while a drive is engaged, or when the ship is too
+ * large for the station. `others` are the flights
  * of all other ships, which may have taken berths.
  */
 export function planCourse(
@@ -265,13 +283,14 @@ export function planCourse(
   others: readonly Flight[] = [],
 ): Flight | null {
   if (flight.destinationId === place.id || isDriveEngaged(flight, now)) return null;
+  if (place.kind === "station" && !canDock(place, drive.size)) return null;
   const plan = new Planner(flight, now, drive);
   if (place.systemId !== plan.system.id) {
     // Warp drives only lock on to stars.
     if (place.kind !== "star") return null;
-    plan.warpTo(findSystem(place.systemId)!, spotAt(place, shipId, others));
+    plan.warpTo(findSystem(place.systemId)!, spotAt(place, shipId, drive.size, others));
   } else {
-    plan.flyTo(spotAt(place, shipId, others), place.kind === "station" ? place : undefined);
+    plan.flyTo(spotAt(place, shipId, drive.size, others), place.kind === "station" ? place : undefined);
   }
   return plan.finish(place.id);
 }

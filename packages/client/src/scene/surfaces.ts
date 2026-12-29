@@ -86,20 +86,42 @@ interface SurfaceSpec {
 
 /** Shades of grey are tinted by the vertex colours. */
 const SURFACES = {
+  /** Bare and even, for most of what is large. */
+  smooth: {
+    metalness: 0.1,
+    roughness: 0.5,
+    relief: 0,
+    paint(p) {
+      p.rect(0, 0, SIZE, SIZE, 226, 200);
+    },
+  },
+  /** Large and even panels with fine seams. */
+  panels: {
+    metalness: 0.1,
+    roughness: 0.5,
+    relief: 0.6,
+    paint(p) {
+      p.rect(0, 0, SIZE, SIZE, 226, 200);
+      for (const y of [0, 256]) {
+        p.rect(0, y, SIZE, 2, 165, 120);
+        p.rect(y, y, 2, 256, 165, 120);
+      }
+    },
+  },
   /** Riveted armour plates of many sizes. */
   plates: {
     metalness: 0.15,
     roughness: 0.6,
-    relief: 2,
+    relief: 1,
     paint(p) {
-      p.split(0, 0, SIZE, SIZE, 170, (x, y, w, h) => {
-        p.rect(x, y, w, h, 70, 40);
-        const tone = Math.floor(p.between(180, 245));
-        p.rect(x + 2, y + 2, w - 4, h - 4, tone, Math.floor(p.between(140, 220)));
+      p.split(0, 0, SIZE, SIZE, 256, (x, y, w, h) => {
+        p.rect(x, y, w, h, 125, 90);
+        const tone = Math.floor(p.between(208, 236));
+        p.rect(x + 2, y + 2, w - 4, h - 4, tone, Math.floor(p.between(180, 215)));
         if (w < 50 || h < 50) return;
-        for (const rx of [x + 9, x + w - 12]) for (const ry of [y + 9, y + h - 12]) p.rect(rx, ry, 4, 4, tone - 60, 255);
+        for (const rx of [x + 9, x + w - 12]) for (const ry of [y + 9, y + h - 12]) p.rect(rx, ry, 4, 4, tone - 35, 230);
       });
-      p.wear(40);
+      p.wear(10);
     },
   },
   /** Smooth painted panels with a few fine seams and stencilled marks. */
@@ -117,7 +139,7 @@ const SURFACES = {
       p.rect(0, 380, 256, 2, 150, 80);
       for (let i = 0; i < 5; i++) p.rect(290 + i * 14, 290, 7, 26, 90, 200);
       p.rect(30, 40, 60, 60, 205, 170);
-      p.wear(50);
+      p.wear(12);
     },
   },
   /** Corrugated sheets. */
@@ -129,11 +151,11 @@ const SURFACES = {
       for (let x = 0; x < SIZE; x += 32) {
         for (let i = 0; i < 16; i++) {
           const wave = Math.sin((i / 16) * Math.PI);
-          p.rect(x + i * 2, 0, 2, SIZE, Math.floor(130 + 110 * wave), Math.floor(255 * wave));
+          p.rect(x + i * 2, 0, 2, SIZE, Math.floor(170 + 60 * wave), Math.floor(255 * wave));
         }
       }
-      for (const y of [0, 170, 340]) p.rect(0, y, SIZE, 14, 160, 255);
-      p.wear(30);
+      for (const y of [0, 170, 340]) p.rect(0, y, SIZE, 14, 195, 255);
+      p.wear(8);
     },
   },
   /** Small ceramic tiles, as on a heat shield. */
@@ -142,10 +164,10 @@ const SURFACES = {
     roughness: 0.85,
     relief: 2,
     paint(p) {
-      p.rect(0, 0, SIZE, SIZE, 95, 0);
+      p.rect(0, 0, SIZE, SIZE, 150, 0);
       for (let x = 0; x < SIZE; x += 32) {
         for (let y = 0; y < SIZE; y += 32) {
-          const tone = Math.floor(p.random() < 0.08 ? p.between(95, 130) : p.between(195, 235));
+          const tone = Math.floor(p.between(208, 230));
           p.rect(x + 1, y + 1, 30, 30, tone, 200);
         }
       }
@@ -157,10 +179,10 @@ const SURFACES = {
     roughness: 0.6,
     relief: 6,
     paint(p) {
-      p.rect(0, 0, SIZE, SIZE, 120, 10);
-      p.split(0, 0, SIZE, SIZE, 110, (x, y, w, h) => {
+      p.rect(0, 0, SIZE, SIZE, 135, 10);
+      p.split(0, 0, SIZE, SIZE, 180, (x, y, w, h) => {
         const kind = p.random();
-        const tone = Math.floor(p.between(150, 245));
+        const tone = Math.floor(p.between(180, 220));
         if (kind < 0.35) {
           p.rect(x + 5, y + 5, w - 10, h - 10, tone, Math.floor(p.between(120, 255)));
           p.rect(x + 12, y + 12, Math.max(0, w - 24), 5, tone - 60, 60);
@@ -172,10 +194,10 @@ const SURFACES = {
             p.rect(x + i + 3, y, 3, h, Math.min(255, tone + 40), 240);
           }
         } else {
-          p.rect(x + 8, y + 8, w - 16, h - 16, p.random() < 0.5 ? "#c8812f" : "#5e9aa8", 200);
+          p.rect(x + 8, y + 8, w - 16, h - 16, tone + 20, 200);
         }
       });
-      p.wear(30);
+      p.wear(8);
     },
   },
   /** Crossed girders over darkness. */
@@ -197,7 +219,7 @@ const SURFACES = {
       }
     },
   },
-  /** Landing deck: worn slabs with grates. */
+  /** Landing deck: slabs, and a few grates. */
   deck: {
     metalness: 0.15,
     roughness: 0.9,
@@ -205,17 +227,13 @@ const SURFACES = {
     paint(p) {
       for (let x = 0; x < SIZE; x += 128) {
         for (let y = 0; y < SIZE; y += 128) {
-          p.rect(x, y, 128, 128, 80, 40);
-          const tone = Math.floor(p.between(175, 220));
+          p.rect(x, y, 128, 128, 145, 90);
+          const tone = Math.floor(p.between(200, 218));
           p.rect(x + 2, y + 2, 124, 124, tone, 180);
-          if (p.random() < 0.3) for (let i = 14; i < 114; i += 10) p.rect(x + 14, y + i, 100, 5, 50, 20);
+          if (p.random() < 0.1) for (let i = 14; i < 114; i += 10) p.rect(x + 14, y + i, 100, 5, 110, 60);
         }
       }
-      for (let i = 0; i < 30; i++) {
-        const [x, y] = [p.between(0, SIZE), p.between(0, SIZE)];
-        p.line([[x, y], [x + p.between(-60, 60), y + p.between(-60, 60)]], 2, 120, 175);
-      }
-      p.wear(90);
+      p.wear(20);
     },
   },
   /** Containers side by side. */
@@ -227,15 +245,15 @@ const SURFACES = {
       for (let x = 0; x < SIZE; x += 128) {
         for (let y = 0; y < SIZE; y += 256) {
           p.rect(x, y, 128, 256, 70, 20);
-          const tone = Math.floor(p.between(165, 240));
+          const tone = Math.floor(p.between(195, 230));
           p.rect(x + 3, y + 3, 122, 250, tone, 230);
-          for (let i = 14; i < 112; i += 14) p.rect(x + i, y + 16, 7, 224, tone - 45, 120);
+          for (let i = 14; i < 112; i += 14) p.rect(x + i, y + 16, 7, 224, tone - 25, 150);
           p.rect(x + 34, y + 40, 60, 34, 240, 235);
           p.rect(x + 40, y + 48, 44, 5, 60, 235);
           p.rect(x + 40, y + 59, 30, 5, 60, 235);
         }
       }
-      p.wear(60);
+      p.wear(15);
     },
   },
   /** Crinkled insulation foil. */
@@ -255,9 +273,9 @@ const SURFACES = {
         for (let column = 0; column < 9; column++) {
           const [a, b, c, d] = [knot(column, row), knot(column + 1, row), knot(column + 1, row + 1), knot(column, row + 1)];
           const seed = (row % 8) * 8 + (column % 8);
-          p.polygon([a, b, c], 150 + ((seed * 53) % 100), (seed * 91) % 255);
-          p.polygon([a, c, d], 150 + ((seed * 29) % 100), (seed * 47) % 255);
-          p.polygon([[a[0] - step, a[1]], a, d, [d[0] - step, d[1]]], 150 + ((seed * 71) % 100), (seed * 13) % 255);
+          p.polygon([a, b, c], 185 + ((seed * 53) % 50), (seed * 91) % 255);
+          p.polygon([a, c, d], 185 + ((seed * 29) % 50), (seed * 47) % 255);
+          p.polygon([[a[0] - step, a[1]], a, d, [d[0] - step, d[1]]], 185 + ((seed * 71) % 50), (seed * 13) % 255);
         }
       }
     },
@@ -271,7 +289,7 @@ const SURFACES = {
       p.rect(0, 0, SIZE, SIZE, 200, 220);
       for (let x = 0; x < SIZE; x += 64) {
         for (let y = 0; y < SIZE; y += 128) {
-          const tone = Math.floor(p.between(70, 135));
+          const tone = Math.floor(p.between(95, 115));
           p.rect(x + 3, y + 3, 58, 122, `rgb(${tone * 0.65} ${tone * 0.8} ${tone})`, 90);
         }
       }
@@ -286,7 +304,7 @@ const SURFACES = {
       p.rect(0, 0, SIZE, SIZE, 190, 220);
       for (let x = 0; x < SIZE; x += 64) {
         for (let y = 0; y < SIZE; y += 64) {
-          const blue = Math.floor(p.between(90, 150));
+          const blue = Math.floor(p.between(110, 130));
           p.rect(x + 2, y + 2, 60, 60, `rgb(${blue * 0.25} ${blue * 0.45} ${blue})`, 120);
           p.rect(x + 20, y + 2, 1.5, 60, 170, 130);
           p.rect(x + 42, y + 2, 1.5, 60, 170, 130);
@@ -304,7 +322,7 @@ const SURFACES = {
       for (let x = -SIZE; x < SIZE; x += 128) {
         p.polygon([[x, SIZE], [x + 64, SIZE], [x + 64 + SIZE, 0], [x + SIZE, 0]], "#23211d", 200);
       }
-      p.wear(70);
+      p.wear(15);
     },
   },
 } as const satisfies Record<string, SurfaceSpec>;
@@ -329,6 +347,7 @@ function textureOf({ canvas }: CanvasRenderingContext2D): CanvasTexture {
 /** Offices on many floors, long galleries, or a few portholes. */
 type WindowStyle = "offices" | "galleries" | "portholes";
 const WINDOW_STYLES: Partial<Record<Surface, WindowStyle>> = {
+  smooth: "galleries",
   paint: "galleries",
   glass: "galleries",
   machinery: "portholes",
@@ -390,7 +409,7 @@ function materialOf(finish: Finish): MeshStandardMaterial {
     const map = textureOf(color);
     map.colorSpace = SRGBColorSpace;
     material = new MeshStandardMaterial({ vertexColors: true, map, metalness, roughness });
-    if (!SOFTWARE_RENDERING) {
+    if (!SOFTWARE_RENDERING && relief > 0) {
       material.bumpMap = textureOf(height);
       material.bumpScale = relief;
     }

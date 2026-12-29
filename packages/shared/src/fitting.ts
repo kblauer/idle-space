@@ -1,5 +1,6 @@
 import type { Cargo } from "./items";
 import { isModuleId, type ModuleEffects, type ModuleId, MODULES } from "./modules";
+import type { ShipSize } from "./stationLayout";
 
 /**
  * The squares of the starter ship from above, with its nose at the top: `#` is hull, `T` a hardpoint and `E` an engine
@@ -100,8 +101,10 @@ export function mountedModules(fitting: readonly FittedModule[]): FittedModule[]
   return fitting.filter(({ module }) => MODULES[module].slot === "mount");
 }
 
-/** What the engines and drives of a ship can do. */
+/** What decides where and how fast a ship can fly. */
 export interface Drive {
+  /** Which pads it can land on. */
+  size: ShipSize;
   /** Top speed under normal engines, in metres per second. */
   speed: number;
   acceleration: number;
@@ -118,8 +121,8 @@ export interface ShipStats extends Drive {
   firepower: number;
 }
 
-// The ship without any modules.
-export const BASE_DRIVE: Drive = { speed: 400, acceleration: 40, ftl: 1 };
+// The ship without any modules. So far, there is only this small one.
+export const BASE_DRIVE: Drive = { size: "small", speed: 400, acceleration: 40, ftl: 1 };
 export const HOLD_SIZE = 100;
 export const MINING_CYCLE_MS = 6_000;
 
@@ -127,6 +130,7 @@ export function statsOf(fitting: readonly FittedModule[]): ShipStats {
   const sum = (effect: keyof ModuleEffects) =>
     fitting.reduce((total, { module }) => total + (MODULES[module].effects[effect] ?? 0), 0);
   return {
+    size: BASE_DRIVE.size,
     speed: BASE_DRIVE.speed + sum("speed"),
     acceleration: BASE_DRIVE.acceleration + sum("acceleration"),
     ftl: BASE_DRIVE.ftl + sum("ftl"),

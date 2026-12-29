@@ -1,4 +1,4 @@
-import type { StationLayout, StationVariant } from "@idle/shared";
+import { PADS, type StationLayout, type StationVariant } from "@idle/shared";
 import { Vector3 } from "three";
 import type { Block, Triple } from "./geometry";
 import { buildHub, CARGO_COLORS, edgeOf, GREEN, type Hub, RED, StationKit } from "./stationKit";
@@ -36,7 +36,7 @@ function buildCore(kit: StationKit, sections: number, width: number): void {
   let y = bottom;
   for (const height of heights) {
     const wide = width * kit.between(0.75, 1.1);
-    const surface = kit.pick(["plates", "paint", "ribbed", "glass", "tiles"] as const);
+    const surface = kit.surface(["plates", "paint", "ribbed", "glass", "tiles"]);
     kit.column([0, y, z], 1, wide, wide, height, kit.color(), surface, { sides: kit.pick([6, 8, 12]), windows: true });
     const band = kit.pick(["machinery", "hazard"] as const);
     kit.column([0, y - 9, z], 1, wide * 1.08, wide * 1.08, 18, kit.chance(0.5) ? trim : dark, band, { sides: 12 });
@@ -56,7 +56,7 @@ function buildCore(kit: StationKit, sections: number, width: number): void {
     if (kit.chance(0.5)) kit.tank(at, kit.between(80, 130), kit.between(170, 260), angle);
     else {
       const size = kit.between(90, 140);
-      const surface = kit.pick(["paint", "glass", "plates"] as const);
+      const surface = kit.surface(["paint", "glass", "plates"]);
       const options = { sides: kit.pick([4, 6, 8]), windows: true };
       kit.column([at[0], at[1] - size * 0.6, at[2]], 1, size, size, size * 1.2, kit.color(), surface, options);
     }
@@ -75,7 +75,7 @@ function buildCore(kit: StationKit, sections: number, width: number): void {
       kit.between(bottom + 30, y - 30),
       z + Math.cos(angle) * width * 0.5,
     ];
-    const surface = kit.pick(["machinery", "plates", "foil"] as const);
+    const surface = kit.surface(["machinery", "plates", "foil"]);
     kit.add([size, size * kit.between(0.5, 1.6), size], at, kit.color(), surface, { rotate: [0, angle, 0], grain: 0.4 });
   }
 }
@@ -83,19 +83,19 @@ function buildCore(kit: StationKit, sections: number, width: number): void {
 /** Buoys that mark the way to a station without a tunnel. */
 function placeBuoys(kit: StationKit): void {
   const { gate, berths } = kit.layout;
-  for (let z = 820; z < gate - 60; z += 90) {
+  for (let z = 900; z < gate - 60; z += 90) {
     for (const side of [-1, 1]) kit.light([5, 5, 5], [side * 150, berths[0]!.position.y, z], side < 0 ? RED : GREEN);
   }
 }
 
 /** The area that contains all berths, and how high the decks below them are. */
 function padsOf(kit: StationKit) {
-  const spots = kit.layout.berths.map(({ position }) => position);
+  const pads = kit.layout.berths.map(({ position, size }) => ({ ...position, half: PADS[size].width / 2 }));
   return {
-    top: Math.min(...spots.map(({ y }) => y)) - 9,
-    side: Math.max(...spots.map(({ x }) => Math.abs(x))),
-    back: Math.min(...spots.map(({ z }) => z)),
-    front: Math.max(...spots.map(({ z }) => z)),
+    top: Math.min(...pads.map(({ y }) => y)) - 9,
+    side: Math.max(...pads.map(({ x, half }) => Math.abs(x) + half)),
+    back: Math.min(...pads.map(({ z, half }) => z - half)),
+    front: Math.max(...pads.map(({ z, half }) => z + half)),
   };
 }
 
@@ -104,7 +104,7 @@ function buildTerrace(kit: StationKit): void {
   buildCore(kit, kit.whole(3, 4), kit.between(240, 320));
   const { alt, dark, trim, glow } = kit.palette;
   const { top, side, back, front } = padsOf(kit);
-  const [half, from, to] = [side + 65, 150, front + 60];
+  const [half, from, to] = [side + 36, 150, front + 30];
   const middle = (from + to) / 2;
   kit.add([half * 2, 20, to - from], [0, top - 10, middle], alt, "deck");
   kit.add([half * 2 - 16, 26, to - from - 16], [0, top - 32, middle], dark, "machinery");
@@ -112,11 +112,11 @@ function buildTerrace(kit: StationKit): void {
   kit.light([half * 1.6, 3, 3], [0, top - 2, to + 4], glow);
   for (const sign of [-1, 1]) {
     kit.add([6, 8, to - from], [sign * half, top - 7, middle], trim, "paint");
-    kit.light([3, 3, to - back + 40], [sign * (half + 4), top - 2, (back - 40 + to) / 2], glow);
+    kit.light([3, 3, to - back + 10], [sign * (half + 4), top - 2, (back - 10 + to) / 2], glow);
     kit.beam([sign * half * 0.7, top - 40, to - 80], [sign * 60, top - 240, 90], 24, 24, dark, "lattice", { grain: 0.3 });
     // A hut and some cargo at the edge.
     kit.add([36, 30, 60], [sign * (half - 24), top + 15, 260], kit.color(), "paint", { windows: true });
-    for (let i = 0; i < 6; i++) kit.crates([sign * (half - kit.between(12, 60)), top, kit.between(300, back - 45)], 9);
+    for (let i = 0; i < 6; i++) kit.crates([sign * (half - kit.between(12, 60)), top, kit.between(300, back - 15)], 9);
   }
   for (const berth of kit.layout.berths) kit.pad(berth);
   placeBuoys(kit);
@@ -127,7 +127,7 @@ function buildPier(kit: StationKit): void {
   buildCore(kit, kit.whole(2, 3), kit.between(300, 380));
   const { alt, dark, trim, glow } = kit.palette;
   const { top, front } = padsOf(kit);
-  const [from, to] = [150, front + 90];
+  const [from, to] = [150, front + 60];
   const middle = (from + to) / 2;
   kit.add([46, 22, to - from], [0, top - 11, middle], alt, "deck", { grain: 0.5 });
   kit.add([34, 30, to - from - 10], [0, top - 36, middle], dark, "lattice", { grain: 0.4 });
@@ -135,9 +135,9 @@ function buildPier(kit: StationKit): void {
   for (const berth of kit.layout.berths) {
     const { x, z } = berth.position;
     kit.pad(berth);
-    kit.beam([0, top - 16, z], [x, top - 16, z], 26, 14, trim, "plates", { grain: 0.4 });
+    kit.beam([0, top - 16, z], [x, top - 16, z], 26, 14, trim, "smooth");
   }
-  for (let z = 230; z < front; z += 125) kit.tank([0, top - 85, z], 60, 120);
+  for (let z = 230; z < front - 30; z += 125) kit.tank([0, top - 85, z], 60, 120);
   placeBuoys(kit);
 }
 
@@ -147,12 +147,13 @@ function buildMast(kit: StationKit): void {
   const { alt, dark } = kit.palette;
   for (const berth of kit.layout.berths) {
     const { x, y, z } = berth.position;
+    const { width } = PADS[berth.size];
     const root = x * 0.3;
     kit.pad(berth);
-    kit.column([x, y - 19, z], -1, 40, 40, 34, dark, "machinery", { sides: 8, taper: [0.5, 0.5], grain: 0.5 });
-    kit.beam([root, y - 30, 60], [x, y - 30, z], 20, 18, alt, "plates", { grain: 0.5 });
+    kit.column([x, y - 19, z], -1, width * 0.65, width * 0.65, 34, dark, "machinery", { sides: 8, taper: [0.5, 0.5], grain: 0.5 });
+    kit.beam([root, y - 30, 60], [x, y - 30, z], 20, 18, alt, "panels", { grain: 0.5 });
     kit.beam([root, y - 130, 60], [x, y - 44, z - 14], 12, 12, dark, "lattice", { grain: 0.2 });
-    kit.strip([root, y - 20, 100], [x, y - 20, z - 34], 2);
+    kit.strip([root, y - 20, 100], [x, y - 20, z - width * 0.58], 2);
   }
   placeBuoys(kit);
 }
@@ -189,7 +190,7 @@ function buildSpire(kit: StationKit): void {
     kit.tower([0, base + up * 60, z], up, width, kit.whole(3, 4), [190, 250]);
     const collar = base + up * kit.between(200, 420);
     const disc = { sides: 16, windows: true, taper: [0.9, 0.9] } as const;
-    kit.column([0, collar, z], up, 760, 760, 50, kit.color(), "plates", disc);
+    kit.column([0, collar, z], up, 760, 760, 50, kit.color(), "smooth", disc);
     kit.column([0, collar + up * 50, z], up, 640, 640, 18, trim, "solar", { sides: 16 });
   }
   const arms = kit.whole(3, 6);
@@ -204,7 +205,7 @@ function buildSpire(kit: StationKit): void {
       const tip: Triple = [sin * away, up * 40, cos * away];
       kit.tower(tip, up, kit.between(150, 210), kit.whole(1, 3), [90, 160]);
     }
-    const surface = kit.pick(["paint", "plates", "glass"] as const);
+    const surface = kit.surface(["paint", "plates", "glass"]);
     kit.column([sin * away, -45, cos * away], 1, 280, 280, 90, kit.color(), surface, { sides: 8, windows: true });
   }
   finishMedium(kit, hub);
@@ -224,13 +225,13 @@ function buildCluster(kit: StationKit): void {
     const [x, y] = [Math.cos(angle) * away, Math.sin(angle) * away];
     const z = kit.between(-330, 0);
     const length = kit.between(620, 1_100);
-    const surface = kit.pick(["plates", "paint", "ribbed", "glass", "tiles"] as const);
+    const surface = kit.surface(["plates", "paint", "ribbed", "glass", "tiles"]);
     const sides = kit.pick([8, 10, 12]);
     kit.add([width, width, length], [x, y, z], kit.color(), surface, { sides, windows: true });
     for (const end of [-1, 1]) {
       const rim = end > 0 ? trim : dark;
       kit.add([width * 1.08, width * 1.08, 40], [x, y, z + (end * length) / 2], rim, "machinery", { sides });
-      kit.add([width * 0.7, width * 0.7, 50], [x, y, z + end * (length / 2 + 40)], kit.color(), "tiles", { sides });
+      kit.add([width * 0.7, width * 0.7, 50], [x, y, z + end * (length / 2 + 40)], kit.color(), "smooth", { sides });
       const tie = z + end * 150;
       const wall: Triple = [Math.cos(angle) * (edge - 15), Math.sin(angle) * (edge - 15), tie];
       kit.beam(wall, [x, y, tie], 50, 60, dark, "lattice", { grain: 0.4 });
@@ -273,7 +274,7 @@ function scatter(kit: StationKit, hub: Hub, count: number, scale: number): void 
     const [w, h, d] = [kit.between(20, 90) * scale, kit.between(20, 60) * scale, kit.between(20, 110) * scale];
     const y = kit.pick([-1, 1]) * (hub.y + h / 2);
     const at: Triple = [kit.between(-1, 1) * (hub.x - w / 2), y, kit.between(hub.back + d, hub.front - d)];
-    const surface = kit.pick(["machinery", "plates", "ribbed", "foil", "cargo", "paint"] as const);
+    const surface = kit.surface(["machinery", "plates", "ribbed", "foil", "cargo", "paint"]);
     kit.add([w, h, d], at, kit.color(), surface, { grain: 0.5 });
   }
 }
@@ -308,10 +309,10 @@ function buildDisc(kit: StationKit): void {
     const base = up * (hub.y + 40);
     const slab = (y: number, share: number, thick: number) =>
       [[0, base + up * y, z] as const, up, radius * share, radius * share, thick] as const;
-    kit.column(...slab(0, 2, 170), hull, "plates", { sides, windows: true, grain: 2 });
+    kit.column(...slab(0, 2, 170), hull, "panels", { sides, windows: true, grain: 2 });
     kit.column(...slab(60, 2.06, 50), dark, "machinery", { sides, grain: 2 });
     kit.column(...slab(170, 1.88, 26), alt, "deck", { sides, grain: 3 });
-    kit.column(...slab(170, 0.9, 110), trim, "tiles", { sides, windows: true, grain: 2 });
+    kit.column(...slab(170, 0.9, 110), trim, "smooth", { sides, windows: true });
     for (let i = 0; i < sides; i++) {
       const angle = (i / sides) * 2 * Math.PI;
       const [sin, cos] = [Math.sin(angle), Math.cos(angle)];
@@ -351,7 +352,7 @@ function buildDockyard(kit: StationKit): void {
   const { hull, alt, dark, trim, glow } = kit.palette;
   const end = -4_000;
   for (const y of [-230, 230]) {
-    kit.beam([0, y, hub.back + 10], [0, y, end], 170, 130, alt, "plates", { windows: true });
+    kit.beam([0, y, hub.back + 10], [0, y, end], 170, 130, alt, "panels", { windows: true });
   }
   kit.beam([0, 0, hub.back + 10], [0, 0, end], 90, 330, dark, "lattice", { grain: 2 });
   const frames = kit.whole(4, 6);
@@ -372,7 +373,7 @@ function buildDockyard(kit: StationKit): void {
       const length = step * kit.between(0.8, 1.3);
       const done = kit.between(0.3, 0.8);
       const plated: Triple = [x, 0, z + (length * (1 - done)) / 2];
-      const surface = kit.pick(["plates", "paint", "tiles"] as const);
+      const surface = kit.surface(["plates", "paint", "tiles"]);
       kit.add([width, width * 0.8, length * done], plated, hull, surface, { sides: 8, taper: [0.7, 0.6] });
       kit.add([width * 0.85, width * 0.65, length], [x, 0, z], dark, "lattice", { sides: 8 });
       kit.beam([side * 40, 0, z], [x, 0, z], 40, 40, "#ffffff", "hazard");

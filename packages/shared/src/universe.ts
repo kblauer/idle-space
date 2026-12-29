@@ -1,6 +1,14 @@
 import { generateSystems } from "./galaxy";
 import { createRandom, hash } from "./random";
-import { berthAt, chooseBerth, createLayout, type StationLayout, type StationSize, type StationVariant } from "./stationLayout";
+import {
+  berthAt,
+  chooseBerth,
+  createLayout,
+  type ShipSize,
+  type StationLayout,
+  type StationSize,
+  type StationVariant,
+} from "./stationLayout";
 import { add, distance, dot, length, normalize, scale, sub, type Vec3 } from "./vec";
 
 // All positions and sizes are in metres. Each system has its star at the origin.
@@ -353,12 +361,13 @@ export function toStation({ position, facing }: Station, point: Vec3): Vec3 {
 
 /**
  * Where a ship ends its trip to a place. Pilots gather close enough to see each other. `taken` are the berths of others
- * if the place is a station.
+ * if the place is a station. Ships that are too large for all of its pads wait outside.
  */
-export function parkingSpot(place: Place, shipId: string, taken: readonly Vec3[] = []): Vec3 {
+export function parkingSpot(place: Place, shipId: string, size: ShipSize, taken: readonly Vec3[] = []): Vec3 {
   if (place.kind === "station") {
     const others = taken.map((spot) => toStation(place, spot));
-    return fromStation(place, chooseBerth(place.layout, shipId, others).position);
+    const berth = chooseBerth(place.layout, shipId, size, others);
+    return berth ? fromStation(place, berth.position) : place.rest;
   }
   const seed = hash(shipId);
   return add(place.rest, polar(120 + (Math.floor(seed / 360) % 5) * 90, seed % 360, (seed % 7) * 15 - 45));

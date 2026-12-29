@@ -11,8 +11,30 @@ export const STATION_VARIANTS = {
 } as const satisfies Record<StationSize, readonly string[]>;
 export type StationVariant = (typeof STATION_VARIANTS)[StationSize][number];
 
+/** From small to large. A ship can use pads of its own size and larger ones. */
+export const SHIP_SIZES = ["small", "medium", "large"] as const;
+export type ShipSize = (typeof SHIP_SIZES)[number];
+
+interface PadSpec {
+  /** Across the pad. */
+  width: number;
+  /** How far the largest ships that fit reach to their sides, and up and down. */
+  reach: number;
+  height: number;
+  /** Ships turn off this far in front of the pad, and this far above it. */
+  lead: number;
+  rise: number;
+}
+
+export const PADS: Readonly<Record<ShipSize, PadSpec>> = {
+  small: { width: 80, reach: 20, height: 9, lead: 150, rise: 50 },
+  medium: { width: 140, reach: 42, height: 17, lead: 200, rise: 80 },
+  large: { width: 240, reach: 75, height: 30, lead: 260, rise: 130 },
+};
+
 /** Where one ship stands. */
 export interface Berth {
+  size: ShipSize;
   position: Vec3;
   /** Rotation of the ship around the y axis. At 0 it faces the way out. */
   yaw: number;
@@ -50,12 +72,9 @@ export interface StationLayout {
   berths: readonly Berth[];
 }
 
-/** From the centre of a parked ship down to what it stands on. */
+/** From the origin of a parked ship down to what it stands on. The same for ships of all sizes. */
 export const PAD_DROP = 5;
-/** Ships turn off this far in front of their berth, and this far above it. */
-const LANE_LEAD = 150;
-const LANE_RISE = 50;
-/** Between the two ends of the tunnel and the points where ships turn. */
+/** At least this far between the wall with the tunnel and the point where ships turn. */
 const DOOR_MARGIN = 40;
 
 /** Seeded with the station's id, so that it is the same for everyone. */
@@ -74,14 +93,15 @@ export function createLayout(id: string, size: StationSize, variant?: StationVar
         ...common,
         ...hall(between, {
           radius: 1_800,
-          halfWidth: [290, 370],
-          halfHeight: [130, 180],
-          back: [380, 560],
+          halfWidth: [330, 400],
+          halfHeight: [150, 190],
+          back: [560, 740],
           front: 320,
-          entry: { halfWidth: between(115, 145), halfHeight: between(62, 78), front: 640 },
+          entry: { halfWidth: between(130, 155), halfHeight: between(68, 82), front: 640 },
           tiers: 1,
-          spacing: 125,
-          inset: 125,
+          rows: between(0, 1) < 0.5 ? ["large", "medium", "small"] : ["large", "medium", "medium", "small"],
+          gap: 25,
+          inset: 150,
         }),
       };
     case "large":
@@ -90,13 +110,14 @@ export function createLayout(id: string, size: StationSize, variant?: StationVar
         ...hall(between, {
           radius: 4_500,
           halfWidth: [620, 840],
-          halfHeight: [340, 440],
+          halfHeight: [400, 500],
           back: [900, 1_400],
           front: 1_100,
           entry: { halfWidth: between(220, 290), halfHeight: between(120, 160), front: 1_900 },
           tiers: 2 + Math.floor(random() * 2),
-          spacing: 300,
-          inset: 190,
+          rows: ["large", "medium", "medium", "small"],
+          gap: 100,
+          inset: 200,
         }),
       };
   }
@@ -114,7 +135,9 @@ interface HallSpec {
   entry: Entry;
   /** Rows of berths above each other on both sides. */
   tiers: number;
-  spacing: number;
+  /** The sizes of the pads from the back to the front. Halls with more room begin again, or go on with small ones. */
+  rows: readonly ShipSize[];
+  gap: number;
   /** From the walls to the berths. */
   inset: number;
 }
@@ -123,21 +146,25 @@ interface HallSpec {
 function hall(between: Between, spec: HallSpec): Shape {
   const halfWidth = between(...spec.halfWidth);
   const halfHeight = between(...spec.halfHeight);
-  const { radius, front, entry, tiers, spacing, inset } = spec;
+  const { radius, front, entry, tiers, rows, gap, inset } = spec;
   const back = -between(...spec.back);
   // The camera of a parked ship is behind it.
   const first = back + 170;
-  const rows = Math.floor((front - 60 - first) / spacing) + 1;
   const yaw = between(0.3, 0.65);
   const low = -halfHeight + 45;
-  const high = halfHeight - 160;
+  const high = halfHeight - 260;
   const berths: Berth[] = [];
   for (let tier = 0; tier < tiers; tier++) {
     const y = tiers > 1 ? low + ((high - low) * tier) / (tiers - 1) : low;
-    for (let row = 0; row < rows; row++) {
+    let z = first - PADS[rows[0]!].width / 2;
+    for (let row = 0; ; row++) {
+      const size = tiers > 1 ? rows[row % rows.length]! : (rows[row] ?? "small");
+      const { width } = PADS[size];
+      if (z + width > front - 20) break;
       for (const side of [-1, 1]) {
-        berths.push({ position: { x: side * (halfWidth - inset), y, z: first + row * spacing }, yaw: -side * yaw });
+        berths.push({ size, position: { x: side * (halfWidth - inset), y, z: z + width / 2 }, yaw: -side * yaw });
       }
+      z += width + gap;
     }
   }
   return {
@@ -149,37 +176,45 @@ function hall(between: Between, spec: HallSpec): Shape {
   };
 }
 
-/** Berths in open space, in front of the station. */
+/** Berths in open space, in front of the station. There is no room for large ships. */
 function platforms(variant: StationVariant, between: Between): Shape {
-  const radius = 900;
-  const gate = 1_100;
+  const radius = 1_000;
+  const gate = 1_220;
   const berths: Berth[] = [];
-  const add = (x: number, y: number, z: number, yaw: number) => berths.push({ position: { x, y, z }, yaw });
+  const add = (size: ShipSize, x: number, y: number, z: number, yaw: number) =>
+    berths.push({ size, position: { x, y, z }, yaw });
   if (variant === "pier") {
     const y = between(-90, -50);
-    const rows = between(0, 1) < 0.5 ? 2 : 3;
+    const rows = between(0, 1) < 0.5 ? (["medium", "small", "small"] as const) : (["medium", "medium", "small"] as const);
     const yaw = between(0.3, 0.8);
-    for (let row = 0; row < rows; row++) for (const side of [-1, 1]) add(side * 85, y, 420 + row * 125, side * yaw);
+    let z = 350;
+    for (const size of rows) {
+      const { width } = PADS[size];
+      for (const side of [-1, 1]) add(size, side * (width / 2 + 45), y, z + width / 2, side * yaw);
+      z += width + 30;
+    }
   } else if (variant === "mast") {
-    const count = between(0, 1) < 0.5 ? 3 : 4;
-    const step = between(125, 150);
-    for (let i = 0; i < count; i++) {
-      const x = (i - (count - 1) / 2) * step;
-      add(x, between(-110, -30), 440 + between(0, 90), Math.sign(x) * between(0, 0.4));
+    const sizes = between(0, 1) < 0.5 ? (["small", "medium", "small"] as const) : (["small", "medium", "medium", "small"] as const);
+    const gap = between(25, 45);
+    let x = -sizes.reduce((sum, size) => sum + PADS[size].width + gap, -gap) / 2;
+    for (const size of sizes) {
+      const { width } = PADS[size];
+      const middle = x + width / 2;
+      add(size, middle, between(-110, -30), 450 + between(0, 90), Math.sign(middle) * between(0, 0.4));
+      x += width + gap;
     }
   } else {
     const y = between(-100, -60);
-    const columns = between(0, 1) < 0.5 ? 2 : 3;
-    const step = between(105, 135);
-    for (let row = 0; row < 2; row++) {
-      for (let i = 0; i < columns; i++) add((i - (columns - 1) / 2) * step, y, 430 + row * 130, 0);
-    }
+    const columns = between(0, 1) < 0.5 ? 3 : 4;
+    const step = between(100, 120);
+    for (const side of [-1, 1]) add("medium", side * between(85, 110), y, 440, 0);
+    for (let i = 0; i < columns; i++) add("small", (i - (columns - 1) / 2) * step, y, 580, 0);
   }
   const low = Math.min(...berths.map(({ position }) => position.y));
   return {
     radius,
     gate,
-    room: { min: { x: -420, y: low - PAD_DROP, z: 320 }, max: { x: 420, y: 420, z: gate + 50 } },
+    room: { min: { x: -480, y: low - PAD_DROP, z: 320 }, max: { x: 480, y: 420, z: gate + 50 } },
     entry: null,
     berths,
   };
@@ -205,13 +240,14 @@ export function isFree(layout: StationLayout, point: Vec3): boolean {
  */
 export function wayIn(layout: StationLayout, { x, y, z }: Vec3): Vec3[] {
   const { room, entry, gate } = layout;
+  const { lead, rise, reach } = PADS[berthAt(layout, { x, y, z })?.size ?? "small"];
   if (!entry) {
-    const lane = { x, y: Math.min(y + LANE_RISE, room.max.y), z: Math.min(z + LANE_LEAD, gate) };
+    const lane = { x, y: Math.min(y + rise, room.max.y), z: Math.min(z + lead, gate) };
     return [lane, { x, y, z }];
   }
-  if (z > room.max.z) return [{ x: 0, y: 0, z: Math.min(z + LANE_LEAD, gate) }, { x, y, z }];
-  const door = room.max.z - DOOR_MARGIN;
-  const lane = { x: 0, y: Math.min(y + LANE_RISE, room.max.y), z: Math.min(z + LANE_LEAD, door) };
+  if (z > room.max.z) return [{ x: 0, y: 0, z: Math.min(z + lead, gate) }, { x, y, z }];
+  const door = room.max.z - Math.max(DOOR_MARGIN, reach + 20);
+  const lane = { x: 0, y: Math.min(y + rise, room.max.y), z: Math.min(z + lead, door) };
   return [{ x: 0, y: 0, z: door }, lane, { x, y, z }];
 }
 
@@ -220,14 +256,28 @@ export function berthAt({ berths }: StationLayout, position: Vec3): Berth | unde
   return berths.find((berth) => distance(berth.position, position) < 1);
 }
 
+/** Which sizes of pads a station has. */
+export function padSizes({ berths }: StationLayout): ShipSize[] {
+  return SHIP_SIZES.filter((size) => berths.some((berth) => berth.size === size));
+}
+
 /**
- * A berth that nobody else has. Which one it is depends on the ship, so that they spread out. When all are taken, the
- * ship shares one: everybody sees their own ship there, and not the other.
+ * A berth that nobody else has, on the smallest pad that the ship fits on. Which one it is depends on the ship, so that
+ * they spread out. When all are taken, the ship shares one: everybody sees their own ship there, and not the other.
+ * Undefined if all pads are too small.
  */
-export function chooseBerth({ berths }: StationLayout, shipId: string, taken: readonly Vec3[]): Berth {
-  const first = hash(shipId) % berths.length;
-  const inOrder = [...berths.slice(first), ...berths.slice(0, first)];
-  return inOrder.find(({ position }) => !taken.some((other) => distance(other, position) < 1)) ?? inOrder[0]!;
+export function chooseBerth(
+  { berths }: StationLayout,
+  shipId: string,
+  shipSize: ShipSize,
+  taken: readonly Vec3[],
+): Berth | undefined {
+  const inOrder = SHIP_SIZES.slice(SHIP_SIZES.indexOf(shipSize)).flatMap((size) => {
+    const pads = berths.filter((berth) => berth.size === size);
+    const first = hash(shipId) % pads.length;
+    return pads.length > 0 ? [...pads.slice(first), ...pads.slice(0, first)] : [];
+  });
+  return inOrder.find(({ position }) => !taken.some((other) => distance(other, position) < 1)) ?? inOrder[0];
 }
 
 /** The middle of the room. */
