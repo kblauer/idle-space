@@ -146,6 +146,30 @@ export function productsOf(machine: MachineId): ItemId[] {
   return ITEM_IDS.filter((id) => ITEMS[id].recipe?.machine === machine);
 }
 
+/** What is needed to keep one machine busy with a product. Rates are in units per minute. */
+export interface Production {
+  rate: number;
+  /** How many machines make that much. None for minerals. */
+  machines: number;
+}
+
+/** All steps of making an item, including the item itself and the minerals. */
+export function productionOf(product: ItemId): ReadonlyMap<ItemId, Production> {
+  const { recipe } = ITEMS[product];
+  const rates: Cargo = { [product]: recipe ? (60 / recipe.seconds) * recipe.output : 0 };
+  const steps = new Map<ItemId, Production>();
+  // Everything that uses an item comes after it, so its whole rate is known by then.
+  for (const id of ITEM_IDS.toReversed()) {
+    const rate = rates[id];
+    if (rate === undefined) continue;
+    const { recipe } = ITEMS[id];
+    const cycles = recipe ? rate / recipe.output : 0;
+    steps.set(id, { rate, machines: recipe ? (cycles * recipe.seconds) / 60 : 0 });
+    if (recipe) for (const [input, units] of inputsOf(recipe)) rates[input] = (rates[input] ?? 0) + units * cycles;
+  }
+  return steps;
+}
+
 export function isItemId(id: unknown): id is ItemId {
   return typeof id === "string" && Object.hasOwn(ITEMS, id);
 }

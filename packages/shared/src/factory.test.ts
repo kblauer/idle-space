@@ -22,6 +22,7 @@ import {
   parseLayout,
   type Part,
   type PartKind,
+  productionOf,
   type Recipe,
   sellStored,
   solveFlow,
@@ -91,6 +92,18 @@ describe("recipes", () => {
     const used = new Set(ITEM_IDS.flatMap((id) => (ITEMS[id].recipe ? inputsOf(ITEMS[id].recipe) : [])).map(([id]) => id));
     const components = ITEM_IDS.filter((id) => ITEMS[id].recipe?.machine !== "shipyard");
     expect(components.filter((id) => !used.has(id))).toEqual([]);
+  });
+});
+
+describe("the production of an item", () => {
+  it("adds up what several steps need, down to the minerals", () => {
+    // A frame needs 2 steel, and 4 rods from 2 more.
+    expect(Object.fromEntries(productionOf("frame"))).toEqual({
+      frame: { rate: 3, machines: 1 },
+      rod: { rate: 12, machines: 1 },
+      steel: { rate: 12, machines: 2 },
+      ferrite: { rate: 24, machines: 0 },
+    });
   });
 });
 
