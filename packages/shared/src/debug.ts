@@ -1,6 +1,7 @@
 import { type Flight, parkedAt } from "./flight";
 import { statsOf } from "./fitting";
 import { addCargo, type Cargo, isItemId, type ItemId, unitsIn } from "./items";
+import { leaveWork } from "./launch";
 import { type Assets, stopMining } from "./mining";
 import { holdingsOf, storageAt, updateHoldings } from "./station";
 import { findPlace, findSystem, type Place } from "./universe";
@@ -79,7 +80,7 @@ export function debug(
       return { assets: { ...stopped, cargo: adjust(stopped.cargo, item, Math.min(amount, room)) } };
     }
     case "teleport":
-      return { flight: parkedAt(findPlace(order.placeId) as Place, shipId, now), assets: stopMining(assets, now) };
+      return { flight: parkedAt(findPlace(order.placeId) as Place, shipId, now), assets: leaveWork(assets, now) };
     case "jump": {
       const { systemId, position } = order;
       return {
@@ -87,7 +88,7 @@ export function debug(
           destinationId: null,
           legs: [{ mode: "impulse", systemId, path: [position], departAt: now, arriveAt: now }],
         },
-        assets: stopMining(assets, now),
+        assets: leaveWork(assets, now),
       };
     }
   }

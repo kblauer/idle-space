@@ -1,4 +1,4 @@
-import { inputsOf, type ItemId, ITEMS, MACHINE_IDS, MACHINES, productsOf, usesOf } from "@idle/shared";
+import { inputsOf, isMinerId, type ItemId, ITEMS, MACHINE_IDS, MACHINES, productsOf, usesOf } from "@idle/shared";
 import { memo, useEffect, useRef, useState } from "react";
 import { PartIcon } from "./FactoryParts";
 import { formatRate } from "./format";
@@ -101,7 +101,11 @@ const RecipeDetail = memo(function RecipeDetail({ path, onGo }: RecipeDetailProp
             <ItemName id={item} />
           </Button>
         ))}
-        {uses.length === 0 && <span className="muted">Nothing else. It can be fitted to your ship.</span>}
+        {isMinerId(product) ? (
+          <span className="muted">Load it into the hold to fire it at an asteroid.</span>
+        ) : (
+          uses.length === 0 && <span className="muted">Nothing else. It can be fitted to your ship.</span>
+        )}
       </section>
       <p className="muted">
         What keeps one {MACHINES[recipe.machine].name.toLowerCase()} busy. Numbers on the lines are units for each cycle.

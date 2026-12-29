@@ -75,6 +75,11 @@ export const EFFECTS = {
     tone(mixer, out, { at: at + 0.15, from: 60, to: 130, gain: 0.4, attack: 0.02, seconds: 0.4 });
     hiss(mixer, out, { at: at + 0.15, type: "bandpass", from: 1_100, q: 1.5, gain: 0.2, attack: 0.001, seconds: 0.1 });
   },
+  /** The ship fires an auto-miner. */
+  launch: (mixer, out, at) => {
+    tone(mixer, out, { at, from: 110, to: 45, gain: 0.5, attack: 0.003, seconds: 0.35 });
+    hiss(mixer, out, { at, type: "bandpass", from: 500, to: 3_200, gain: 0.25, attack: 0.03, seconds: 0.9 });
+  },
   /** The FTL drive engages. */
   ftl: (mixer, out, at) => {
     tone(mixer, out, { at, from: 190, to: 34, gain: 0.6, attack: 0.005, seconds: 1.1 });

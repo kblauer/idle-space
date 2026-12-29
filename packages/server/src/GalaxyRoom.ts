@@ -4,13 +4,16 @@ import {
   type BlueprintList,
   type BlueprintResult,
   buyFactory,
+  cancelLaunch,
   CLOSE_REPLACED,
   debug,
   designFactory,
   dockedAt,
   findPlace,
   findRock,
+  fireMiner,
   type Flight,
+  leaveWork,
   loadCargo,
   MSG,
   type NameResult,
@@ -19,6 +22,7 @@ import {
   parseCargo,
   parseDebugOrder,
   parseDesignOrder,
+  parseFireOrder,
   parseFitting,
   parseHelmOrder,
   parseName,
@@ -27,6 +31,7 @@ import {
   planHelm,
   planMining,
   planUndock,
+  recallMiner,
   refitShip,
   releaseHelm,
   sampleFlight,
@@ -36,7 +41,6 @@ import {
   startMining,
   type Station,
   statsOf,
-  stopMining,
   storeCargo,
   type Welcome,
 } from "@idle/shared";
@@ -125,8 +129,12 @@ export class GalaxyRoom extends Room<{ state: GalaxyState }> {
     this.onOrder(MSG.mine, ({ flight, assets }, now, rockId) => {
       const rock = findRock(rockId);
       const plan = rock && planMining(flight, rock, now, statsOf(assets.fitting));
-      const next = plan && startMining(assets, rock, plan.startAt, now);
+      const next = plan && startMining(cancelLaunch(assets, now), rock, plan.startAt, now);
       return next ? { flight: plan.flight, assets: next } : null;
+    });
+    this.onOrder(MSG.fireMiner, ({ flight, assets }, now, payload) => {
+      const order = parseFireOrder(payload);
+      return order ? fireMiner(assets, flight, order, now) : null;
     });
     this.onOrder(MSG.debug, ({ id, assets, mayDebug }, now, payload) => {
       const order = mayDebug && parseDebugOrder(payload);
@@ -148,6 +156,7 @@ export class GalaxyRoom extends Room<{ state: GalaxyState }> {
       const cargo = parseCargo(payload);
       return cargo ? loadCargo(assets, id, cargo, now) : null;
     });
+    this.onStationOrder(MSG.recallMiner, ({ assets }, { id }, now, minerId) => recallMiner(assets, id, minerId, now));
     this.onStationOrder(MSG.buyFactory, ({ assets }, station, now) => buyFactory(assets, station, now));
     this.onStationOrder(MSG.design, (pilot, { id }, now, payload) => {
       if (now - pilot.designedAt < DESIGN_INTERVAL_MS) return null;
@@ -179,12 +188,13 @@ export class GalaxyRoom extends Room<{ state: GalaxyState }> {
     });
   }
 
-  /** An order that moves the ship, which also ends mining. */
+  /** An order that moves the ship, which also ends mining and calls off a launch. */
   private onFlightOrder(type: string, plan: (pilot: Pilot, now: number, payload: unknown) => Flight | null): void {
     this.onOrder(type, (pilot, now, payload) => {
       const flight = plan(pilot, now, payload);
       if (!flight) return null;
-      return pilot.assets.mining ? { flight, assets: stopMining(pilot.assets, now) } : { flight };
+      const assets = leaveWork(pilot.assets, now);
+      return assets === pilot.assets ? { flight } : { flight, assets };
     });
   }
 

@@ -1,11 +1,14 @@
 import {
   cargoAt,
   dockedAt,
+  findRock,
   isDriveEngaged,
   isMining,
   length,
+  MINERALS,
   miningCycles,
   type MiningJob,
+  pendingLaunch,
   sampleFlight,
   statsOf,
   unitsIn,
@@ -97,7 +100,9 @@ function Panels({ online }: { online: boolean }) {
   const station = dockedAt(own.flight, now);
   const windows: Record<WindowId, () => ReactNode> = {
     map: () => <MapView own={own} now={now} />,
-    cargo: () => <CargoWindow cargo={cargo} hold={statsOf(assets.fitting).hold} />,
+    cargo: () => (
+      <CargoWindow cargo={cargo} hold={statsOf(assets.fitting).hold} own={own} now={now} online={online} />
+    ),
     sell: () => <SellWindow cargo={cargo} station={station} online={online} />,
     station: () => <StationWindow cargo={cargo} docked={station} now={now} online={online} />,
     ship: () => <ShipView docked={station} now={now} online={online} />,
@@ -180,6 +185,8 @@ function FlightPanel({ own, now, online }: { own: Ship; now: number; online: boo
   const spooling = travelling && leg.mode.startsWith("spool");
   const engaged = isDriveEngaged(own.flight, now);
   const mining = isMining(own.mining, now) ? own.mining : null;
+  const launch = useGame((state) => pendingLaunch(state.assets, now));
+  const launchRock = findRock(launch?.rockId);
   const { departAt } = own.flight.legs[0]!;
   const { arriveAt } = own.flight.legs.at(-1)!;
 
@@ -190,7 +197,11 @@ function FlightPanel({ own, now, online }: { own: Ship; now: number; online: boo
   return (
     <Panel label="Flight">
       <div className="trip">
-        <span data-testid="own-trip">{describeShip(own, now)}</span>
+        <span data-testid="own-trip">
+          {launchRock
+            ? `Approaching ${MINERALS[launchRock.mineral].name} asteroid to fire a miner`
+            : describeShip(own, now)}
+        </span>
         <span className="muted">
           {phase}
           {travelling && ` · ${formatDuration((spooling ? leg.arriveAt : arriveAt) - now)}`}

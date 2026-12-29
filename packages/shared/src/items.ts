@@ -1,3 +1,4 @@
+import { AUTO_MINERS, MINER_IDS, type MinerId } from "./autoMiners";
 import { MINERAL_IDS, type MineralId, MINERALS } from "./minerals";
 import { MODULE_IDS, type ModuleId, MODULES } from "./modules";
 
@@ -57,9 +58,9 @@ export const COMPONENT_IDS = [
 ] as const;
 export type ComponentId = (typeof COMPONENT_IDS)[number];
 
-export type ItemId = MineralId | ComponentId | ModuleId;
+export type ItemId = MineralId | ComponentId | MinerId | ModuleId;
 /** Every item comes after what it is made of. */
-export const ITEM_IDS: readonly ItemId[] = [...MINERAL_IDS, ...COMPONENT_IDS, ...MODULE_IDS];
+export const ITEM_IDS: readonly ItemId[] = [...MINERAL_IDS, ...COMPONENT_IDS, ...MINER_IDS, ...MODULE_IDS];
 
 const make = (machine: MachineId, seconds: number, inputs: Recipe["inputs"], output = 1): Recipe => ({
   machine,
@@ -119,7 +120,7 @@ export const ITEMS = createItems();
 function createItems(): Readonly<Record<ItemId, Item>> {
   const items = {} as Record<ItemId, Item>;
   for (const id of MINERAL_IDS) items[id] = { ...MINERALS[id], tier: 0 };
-  const products: Partial<Record<ItemId, Product>> = { ...COMPONENTS, ...MODULES };
+  const products: Partial<Record<ItemId, Product>> = { ...COMPONENTS, ...AUTO_MINERS, ...MODULES };
   for (const id of ITEM_IDS) {
     const product = products[id];
     if (!product) continue;

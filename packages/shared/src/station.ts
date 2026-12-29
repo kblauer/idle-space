@@ -1,3 +1,4 @@
+import { type DeployedMiner, minerIncome } from "./autoMiners";
 import { FACTORY_LIMITS, type Factory, factoryPrice, layoutPrice, type Part } from "./factory";
 import { type FittedModule, modulesIn, statsOf } from "./fitting";
 import { solveFlow, type StationFlow } from "./flow";
@@ -10,12 +11,14 @@ export interface Holdings {
   /** At the time `since`, with fractions of what is being made. See `storageAt`. */
   storage: Cargo;
   factories: readonly Factory[];
+  /** Send what they mine to the storage. Missing if there never were any. */
+  miners?: readonly DeployedMiner[];
   /** Server epoch ms. */
   since: number;
 }
 
 const NOTHING: Holdings = { storage: {}, factories: [], since: 0 };
-/** The storage can run out of each item once, and rarely more often. */
+/** The storage can run out of each item once, and rarely more often. Each miner that starts adds a phase. */
 const MAX_PHASES = 10 * ITEM_IDS.length;
 
 export function holdingsOf(assets: Assets, stationId: string): Holdings {
@@ -23,38 +26,44 @@ export function holdingsOf(assets: Assets, stationId: string): Holdings {
 }
 
 /**
- * What is in the storage now. The factories work at steady rates until the storage runs out of something, so any time
- * offline takes only a few steps.
+ * What is in the storage now. Factories and miners work at steady rates until the storage runs out of something or
+ * another miner starts, so any time offline takes only a few steps.
  */
-export function storageAt({ storage, factories, since }: Holdings, now: number): Cargo {
-  let minutes = (now - since) / 60_000;
-  if (factories.length === 0 || !(minutes > 0)) return storage;
+export function storageAt({ storage, factories, miners = [], since }: Holdings, now: number): Cargo {
+  const total = (now - since) / 60_000;
+  if ((factories.length === 0 && miners.length === 0) || !(total > 0)) return storage;
   const current = { ...storage };
-  for (let phase = 0; phase < MAX_PHASES && minutes > 0; phase++) {
-    const { net } = flowWith(factories, current);
+  /** In minutes since `since`, in order. The last one is now. */
+  const starts = miners.map(({ startAt }) => (startAt - since) / 60_000).filter((start) => start > 0 && start < total);
+  const ends = [...starts.sort((a, b) => a - b), total];
+  let passed = 0;
+  for (let phase = 0; phase < MAX_PHASES + miners.length && passed < total; phase++) {
+    const end = ends.find((candidate) => candidate > passed)!;
+    // In the middle, because the exact start of a miner may be lost to rounding.
+    const income = minerIncome(miners, since + ((passed + end) / 2) * 60_000);
+    const { net } = flowWith(factories, current, income);
     const changes = ITEM_IDS.filter((id) => net[id]);
-    if (changes.length === 0) break;
-    let duration = minutes;
+    let duration = end - passed;
     for (const id of changes) if (net[id]! < 0) duration = Math.min(duration, current[id]! / -net[id]!);
     for (const id of changes) {
       const units = (current[id] ?? 0) + net[id]! * duration;
       if (units > TOLERANCE || net[id]! > 0) current[id] = units;
       else delete current[id];
     }
-    minutes -= duration;
+    passed = duration < end - passed ? passed + duration : end;
   }
   return current;
 }
 
-/** At which rates the factories work while this is in the storage. */
-export function flowWith(factories: readonly Factory[], storage: Cargo): StationFlow {
-  return solveFlow(factories, (id) => !((storage[id] ?? 0) > TOLERANCE));
+/** At which rates the factories work while this is in the storage. `income` is what miners send, per minute. */
+export function flowWith(factories: readonly Factory[], storage: Cargo, income: Cargo = {}): StationFlow {
+  return solveFlow(factories, (id) => !((storage[id] ?? 0) > TOLERANCE), income);
 }
 
 /** Changes what a pilot owns at a station, after everything that was made there until now. */
 export function updateHoldings(assets: Assets, stationId: string, now: number, change: Partial<Holdings>): Assets {
   const holdings = holdingsOf(assets, stationId);
-  const next = { storage: change.storage ?? storageAt(holdings, now), factories: holdings.factories, since: now };
+  const next = { ...holdings, storage: change.storage ?? storageAt(holdings, now), since: now };
   return { ...assets, stations: { ...assets.stations, [stationId]: { ...next, ...change } } };
 }
 

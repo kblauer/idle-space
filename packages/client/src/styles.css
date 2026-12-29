@@ -1397,6 +1397,24 @@ canvas {
   display: block;
 }
 
+/* What a miner can be fired at. */
+.rocks {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.rocks .btn {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  text-align: left;
+}
+
+.rocks .muted {
+  margin-left: auto;
+}
+
 .shape-icon {
   flex: none;
   width: 40px;

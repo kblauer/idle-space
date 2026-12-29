@@ -7,12 +7,14 @@ import {
   findPlace,
   findRock,
   findSystem,
+  isMinerId,
   isModuleId,
   ITEM_IDS,
   type ItemId,
   ITEMS,
   KM,
   length,
+  MINER_IDS,
   MINERAL_IDS,
   type Place,
   rockReach,
@@ -257,7 +259,8 @@ function Credits({ online }: { online: boolean }) {
 
 const GROUPS: readonly (readonly [name: string, items: readonly ItemId[]])[] = [
   ["Minerals", MINERAL_IDS],
-  ["Components", ITEM_IDS.filter((id) => ITEMS[id].recipe && !isModuleId(id))],
+  ["Components", ITEM_IDS.filter((id) => ITEMS[id].recipe && !isMinerId(id) && !isModuleId(id))],
+  ["Auto-miners", MINER_IDS],
   ["Ship modules", ITEM_IDS.filter(isModuleId)],
 ];
 const STATIONS = SYSTEMS.flatMap(({ places }) => places.filter((place) => place.kind === "station"));

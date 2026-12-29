@@ -106,8 +106,15 @@ interface Network {
 
 const solved = new WeakMap<readonly Factory[], Map<string, StationFlow>>();
 
-/** How all factories of a pilot at one station work while the storage lacks some items. */
-export function solveFlow(factories: readonly Factory[], isEmpty: (item: ItemId) => boolean): StationFlow {
+/**
+ * How all factories of a pilot at one station work while the storage lacks some items. `income` is what the storage
+ * gets from elsewhere, in units per minute.
+ */
+export function solveFlow(
+  factories: readonly Factory[],
+  isEmpty: (item: ItemId) => boolean,
+  income: Cargo = {},
+): StationFlow {
   let known = solved.get(factories);
   if (!known) {
     known = new Map();
@@ -118,10 +125,10 @@ export function solveFlow(factories: readonly Factory[], isEmpty: (item: ItemId)
     for (const { kind, item } of layout) if (kind === "import" && item) imported.add(item);
   }
   const empty = new Set([...imported].filter(isEmpty).sort());
-  const key = [...empty].join();
+  const key = `${[...empty].join()} ${JSON.stringify(income)}`;
   let flow = known.get(key);
   if (!flow) {
-    flow = solve(factories, empty);
+    flow = solve(factories, empty, income);
     known.set(key, flow);
   }
   return flow;
@@ -131,14 +138,16 @@ const MAX_ROUNDS = 80;
 /** After this many rounds nodes only move half way, in case they keep contradicting each other. */
 const PATIENCE = 40;
 
-function solve(factories: readonly Factory[], empty: ReadonlySet<ItemId>): StationFlow {
+function solve(factories: readonly Factory[], empty: ReadonlySet<ItemId>, income: Cargo): StationFlow {
   const network = connect(factories);
   const { conveyors, machines, depots, lanes } = network;
   const upstream = [...conveyors].reverse();
   const consumersFirst = [...machines].reverse();
   for (let round = 0; round < MAX_ROUNDS; round++) {
     const before = lanes.map(({ offer, want }) => ({ offer, want }));
-    for (const depot of depots.values()) negotiateDepot(depot, empty.has(depot.item));
+    for (const depot of depots.values()) {
+      negotiateDepot(depot, empty.has(depot.item) ? (income[depot.item] ?? 0) : Infinity);
+    }
     for (const conveyor of conveyors) negotiateConveyor(conveyor);
     for (const machine of machines) negotiateMachine(machine);
     for (const machine of consumersFirst) negotiateMachine(machine);
@@ -151,15 +160,16 @@ function solve(factories: readonly Factory[], empty: ReadonlySet<ItemId>): Stati
       lane.want = between(lane.want, before[i]!.want);
     });
   }
-  return run(network, factories, empty);
+  return run(network, factories, empty, income);
 }
 
 const isSame = (a: number, b: number) => a === b || Math.abs(a - b) < 1e-9;
 const between = (a: number, b: number) => (Number.isFinite(a) && Number.isFinite(b) ? (a + b) / 2 : a);
 
-function negotiateDepot({ ins, outs }: Depot, empty: boolean): void {
+/** `supply` is what the depot can give away besides what export ports bring. */
+function negotiateDepot({ ins, outs }: Depot, supply: number): void {
   for (const lane of ins) lane.want = Infinity;
-  offerTo(outs, empty ? sumOf(ins, "offer") : Infinity);
+  offerTo(outs, supply + sumOf(ins, "offer"));
 }
 
 function negotiateConveyor({ channels }: Conveyor): void {
@@ -239,13 +249,19 @@ function distribute(total: number, lanes: readonly Lane[]): void {
  * Follows the agreed rates from the minerals to the finished products. Even if the nodes could not agree, nothing comes
  * out that did not go in.
  */
-function run(network: Network, factories: readonly Factory[], empty: ReadonlySet<ItemId>): StationFlow {
+function run(
+  network: Network,
+  factories: readonly Factory[],
+  empty: ReadonlySet<ItemId>,
+  income: Cargo,
+): StationFlow {
+  const lacking = new Set([...empty].filter((item) => !income[item]));
   const result: StationFlow = {
     net: {},
     factories: factories.map(({ layout }) => ({
       parts: layout.map(() => ({})),
       machines: new Map(),
-      arrivals: arrivalsOf(layout, empty),
+      arrivals: arrivalsOf(layout, lacking),
     })),
   };
   const carry = (item: ItemId, stored: boolean) => {
@@ -264,8 +280,12 @@ function run(network: Network, factories: readonly Factory[], empty: ReadonlySet
     for (const machine of network.machines) if (machine.item === item) runMachine(machine, result);
     carry(item, false);
     const depot = network.depots.get(item);
-    if (!depot) continue;
-    const gained = sumOf(depot.ins, "flow");
+    const received = income[item] ?? 0;
+    if (!depot) {
+      if (received) result.net[item] = received;
+      continue;
+    }
+    const gained = received + sumOf(depot.ins, "flow");
     distribute(empty.has(item) ? gained : Infinity, depot.outs);
     carry(item, true);
     const net = gained - sumOf(depot.outs, "flow");

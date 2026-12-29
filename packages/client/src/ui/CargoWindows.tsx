@@ -1,24 +1,37 @@
 import {
   type Cargo,
+  isMinerId,
   ITEM_IDS,
   type ItemId,
   ITEMS,
+  type MinerId,
   type Station,
   unitsIn,
   valueOf,
 } from "@idle/shared";
 import { useState } from "react";
 import { orders } from "../net/connection";
+import type { Ship } from "../net/store";
 import { formatCredits } from "./format";
 import { ItemName } from "./ItemName";
 import { Button } from "./kit/Button";
 import { Meter, Table } from "./kit/display";
 import { Checkbox, NumberInput } from "./kit/fields";
 import { Window } from "./kit/Window";
+import { MinerPanel } from "./MinerPanel";
 
 const contentsOf = (cargo: Cargo) => ITEM_IDS.filter((id) => cargo[id]).map((id) => ({ id, units: cargo[id]! }));
 
-export function CargoWindow({ cargo, hold }: { cargo: Cargo; hold: number }) {
+interface CargoWindowProps {
+  cargo: Cargo;
+  hold: number;
+  own: Ship;
+  now: number;
+  online: boolean;
+}
+
+export function CargoWindow({ cargo, hold, own, now, online }: CargoWindowProps) {
+  const [chosen, setChosen] = useState<MinerId | null>(null);
   const used = unitsIn(cargo);
   return (
     <Window id="cargo" title="Cargo">
@@ -36,7 +49,13 @@ export function CargoWindow({ cargo, hold }: { cargo: Cargo; hold: number }) {
           {contentsOf(cargo).map(({ id, units }) => (
             <tr key={id}>
               <td>
-                <ItemName id={id} />
+                {isMinerId(id) ? (
+                  <Button pressed={id === chosen} onClick={() => setChosen(id === chosen ? null : id)}>
+                    <ItemName id={id} />
+                  </Button>
+                ) : (
+                  <ItemName id={id} />
+                )}
               </td>
               <td>{units}</td>
               <td>{formatCredits(valueOf({ [id]: units }))}</td>
@@ -44,6 +63,7 @@ export function CargoWindow({ cargo, hold }: { cargo: Cargo; hold: number }) {
           ))}
         </Table>
       )}
+      {chosen && !!cargo[chosen] && <MinerPanel key={chosen} miner={chosen} own={own} now={now} online={online} />}
     </Window>
   );
 }
