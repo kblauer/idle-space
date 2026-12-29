@@ -1,14 +1,14 @@
 import { type FittedModule, length, sampleFlight } from "@idle/shared";
 import { useFrame } from "@react-three/fiber";
 import { useEffect, useMemo, useRef } from "react";
-import { AdditiveBlending, type Group, MathUtils, Matrix4, Quaternion, Vector3 } from "three";
+import { type Group, MathUtils, Matrix4, Quaternion, Vector3 } from "three";
 import type { Ship } from "../net/store";
 import { frame, headingOf } from "./frame";
+import { Plumes } from "./Plumes";
 import { selectable } from "./select";
-import { buildMounts, createPlume, ENGINE_NOZZLES, SHIP_LIGHTS, shipModel } from "./shipModel";
+import { buildMounts, SHIP_LIGHTS, shipModel } from "./shipModel";
 import { materialsOf } from "./surfaces";
 
-const PLUME = createPlume();
 /** Ships are not drawn from further away. */
 const MAX_DISTANCE = 60_000;
 
@@ -24,14 +24,13 @@ const right = new Vector3();
 
 export function ShipMesh({ ship, own }: { ship: Ship; own: boolean }) {
   const group = useRef<Group>(null);
-  const plumes = useRef<Group>(null);
   const placed = useRef(false);
   const thrust = useRef(0);
   const { geometry, finishes } = shipModel(own ? "#e08a2e" : "#3f7fd0");
   const mountsJson = JSON.stringify(ship.mounts);
 
   useFrame((_, delta) => {
-    if (!group.current || !plumes.current) return;
+    if (!group.current) return;
     const sample = own ? frame.own : sampleFlight(ship.flight, frame.now);
     const { x, y, z } = sample.position;
     const origin = frame.own.position;
@@ -51,9 +50,6 @@ export function ShipMesh({ ship, own }: { ship: Ship; own: boolean }) {
     const speed = Math.min(1.6, length(sample.velocity) / 250);
     const wanted = sample.arrived ? 0 : spooling ? 0.3 + sample.progress : speed;
     thrust.current = MathUtils.damp(thrust.current, wanted, 4, delta);
-    plumes.current.visible = thrust.current > 0.02;
-    const flicker = 1 + 0.06 * Math.sin(frame.now / 23);
-    plumes.current.children.forEach((plume) => plume.scale.set(1, 1, thrust.current * flicker));
   });
 
   return (
@@ -63,18 +59,7 @@ export function ShipMesh({ ship, own }: { ship: Ship; own: boolean }) {
         <meshBasicMaterial vertexColors toneMapped={false} />
       </mesh>
       <Mounts json={mountsJson} />
-      <group ref={plumes}>
-        {ENGINE_NOZZLES.map((nozzle, i) => (
-          <group key={i} position={[...nozzle]}>
-            <mesh geometry={PLUME}>
-              <meshBasicMaterial vertexColors transparent blending={AdditiveBlending} depthWrite={false} />
-            </mesh>
-            <mesh geometry={PLUME} scale={[0.55, 0.55, 0.6]}>
-              <meshBasicMaterial vertexColors transparent blending={AdditiveBlending} depthWrite={false} />
-            </mesh>
-          </group>
-        ))}
-      </group>
+      <Plumes thrust={thrust} />
     </group>
   );
 }

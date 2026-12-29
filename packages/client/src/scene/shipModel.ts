@@ -1,5 +1,4 @@
 import { type FittedModule, HULL, HULL_WIDTH, type ModuleId, MODULES, squaresOf } from "@idle/shared";
-import { type BufferGeometry, ConeGeometry, Float32BufferAttribute } from "three";
 import { type Block, buildBlocks, type Model, type Triple } from "./geometry";
 
 const HULL_COLOR = "#8b95a5";
@@ -190,24 +189,14 @@ export function buildMounts(mounts: readonly FittedModule[]): MountModel | null 
   return body.length > 0 ? { body: buildBlocks(body, TILE), lights: buildBlocks(lights, TILE) } : null;
 }
 
+/** The middle of the ends of the engines. */
 export const ENGINE_NOZZLES = [
   [-4.2, 1.6, -19.2],
   [4.2, 1.6, -19.2],
 ] as const;
 
-/** A four-sided flame that points backwards and fades out towards its tip. */
-export function createPlume(): BufferGeometry {
-  const length = 13;
-  const geometry = new ConeGeometry(1.9, length, 4, 6, true).rotateY(Math.PI / 4).rotateX(-Math.PI / 2);
-  geometry.translate(0, 0, -length / 2);
-  const position = geometry.getAttribute("position");
-  const colors: number[] = [];
-  for (let i = 0; i < position.count; i++) {
-    const heat = (1 + position.getZ(i) / length) ** 2.2;
-    colors.push(0.25 * heat, 0.6 * heat, 1.1 * heat);
-  }
-  return geometry.setAttribute("color", new Float32BufferAttribute(colors, 3));
-}
+/** Of their eight-sided ends, between two flat sides. */
+export const NOZZLE_WIDTH = 3.6;
 
 const cache = new Map<string, Model>();
 
