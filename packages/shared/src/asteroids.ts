@@ -1,6 +1,6 @@
 import { type MineralId, pickMineral } from "./minerals";
 import { createRandom, hash } from "./random";
-import { type AsteroidField, findPlace } from "./universe";
+import { type AsteroidField, findPlace, findSystem } from "./universe";
 import { add, distance, type Vec3 } from "./vec";
 
 export interface Rock {
@@ -41,6 +41,16 @@ export function findRock(id: unknown): Rock | undefined {
   if (field?.kind !== "asteroids") return undefined;
   const rock = rocksOf(field)[Number(index)];
   return rock?.id === id ? rock : undefined;
+}
+
+/** All rocks in a system, the closest first. */
+export function rocksByDistance(systemId: string, from: Vec3): Rock[] {
+  const fields = findSystem(systemId)?.places.filter((place) => place.kind === "asteroids") ?? [];
+  return fields
+    .flatMap(rocksOf)
+    .map((rock) => ({ rock, away: distance(rock.position, from) }))
+    .sort((a, b) => a.away - b.away)
+    .map(({ rock }) => rock);
 }
 
 function createRocks(field: AsteroidField): Rock[] {

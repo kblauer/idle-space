@@ -1,4 +1,4 @@
-import { dockedAt, isDriveEngaged, isMining, length, miningCycles, statsOf } from "@idle/shared";
+import { deployedMiners, dockedAt, isDriveEngaged, isMining, length, miningCycles, statsOf } from "@idle/shared";
 import { type Ship, useGame } from "../net/store";
 import { frame } from "../scene/frame";
 import { useUi } from "../ui/state";
@@ -109,6 +109,8 @@ interface Moment {
   mode: string | null;
   rockId: string | null;
   units: number;
+  /** Auto-miners that the ship has fired, without those that are recalled. */
+  fired: number;
 }
 
 let last: Moment | null = null;
@@ -130,6 +132,7 @@ function followShip(): HumLevels {
     mode,
     rockId: job?.rockId ?? null,
     units: job ? Math.floor(miningCycles(job, now)) : 0,
+    fired: deployedMiners(useGame.getState().assets).filter(({ launchAt }) => now >= launchAt).length,
   };
   if (last) playChanges(last, moment, !!ship.mining && now >= ship.mining.endAt);
   last = moment;
@@ -153,6 +156,7 @@ function playChanges(before: Moment, after: Moment, full: boolean): void {
   else if (before.driving && !after.driving) play("dropOut");
   else if (before.mode === "impulse" && !after.mode && !after.docked) play("arrive");
   if (after.docked !== before.docked) play(after.docked ? "dock" : "undock");
+  if (after.fired > before.fired) play("launch");
   if (after.rockId && after.rockId === before.rockId && after.units > before.units) play("unit");
   if (before.rockId && !after.rockId && full) play("holdFull");
 }

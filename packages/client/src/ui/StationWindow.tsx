@@ -1,13 +1,18 @@
 import {
+  AUTO_MINERS,
   type Cargo,
   FACTORY_LIMITS,
   factoryPrice,
   findPlace,
+  findRock,
   flowWith,
   holdingsOf,
   isMachine,
   ITEM_IDS,
   type ItemId,
+  minerIncome,
+  minerRate,
+  MINERALS,
   type Station,
   statsOf,
   storageAt,
@@ -59,6 +64,7 @@ export function StationWindow({ cargo, docked, now, online }: StationWindowProps
           )}
           {station !== docked && <p className="muted">Dock here to change anything.</p>}
           <Factories station={station} here={station === docked && online} />
+          <Miners station={station} here={station === docked && online} now={now} />
           <Storage station={station} here={station === docked && online} cargo={cargo} now={now} />
         </>
       )}
@@ -106,6 +112,40 @@ function Factories({ station, here }: { station: Station; here: boolean }) {
   );
 }
 
+/** Those that supply this station. */
+function Miners({ station, here, now }: { station: Station; here: boolean; now: number }) {
+  const { miners = [] } = holdingsOf(
+    useGame((state) => state.assets),
+    station.id,
+  );
+  if (miners.length === 0) return null;
+  return (
+    <Section title="Auto-miners" aside={miners.length}>
+      {miners.map(({ id, miner, rockId, startAt }) => {
+        const rock = findRock(rockId);
+        return (
+          <div key={id} className="station-row">
+            <span>
+              {AUTO_MINERS[miner].name}{" "}
+              <span className="muted">
+                {rock && MINERALS[rock.mineral].name} ·{" "}
+                {now < startAt ? "On its way" : formatRate(minerRate(miner))}
+              </span>
+            </span>
+            <Button
+              title="Bring it back into the storage"
+              disabled={!here}
+              onClick={() => orders.recallMiner(id)}
+            >
+              Recall
+            </Button>
+          </div>
+        );
+      })}
+    </Section>
+  );
+}
+
 const AMOUNTS = [
   [1, 1],
   [10, 10],
@@ -117,7 +157,7 @@ function Storage({ station, here, cargo, now }: { station: Station; here: boolea
   const [amount, setAmount] = useState<number>(Infinity);
   const holdings = holdingsOf(assets, station.id);
   const exact = storageAt(holdings, now);
-  const { net } = flowWith(holdings.factories, exact);
+  const { net } = flowWith(holdings.factories, exact, minerIncome(holdings.miners ?? [], now));
   const storage = wholeUnits(exact);
   const aboard = here ? cargo : {};
   const room = statsOf(assets.fitting).hold - unitsIn(cargo);

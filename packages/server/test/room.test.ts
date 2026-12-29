@@ -237,6 +237,40 @@ it("goes on mining while the pilot is offline, and keeps the ore when they fly a
   await again.room.leave();
 });
 
+it("fires a miner after the trip to an asteroid, or puts it back when the trip is given up", async () => {
+  const order = { miner: "autoMiner1", rockId: rock.id, stationId: "haven" };
+  const away = await join(await newPilot({ flight: parkedAt(drift, "anyone", 1), cargo: { autoMiner1: 1 } }));
+  away.room.send(MSG.fireMiner, { ...order, stationId: "perch" });
+  away.room.send(MSG.fireMiner, order);
+  await vi.waitFor(() => expect(away.assets.stations.haven?.miners).toHaveLength(1));
+  await vi.waitFor(() => {
+    const { arriveAt } = flightOf(away.room, away.playerId).legs.at(-1)!;
+    expect(away.assets.stations.haven!.miners![0]!.launchAt).toBe(arriveAt);
+  });
+  expect(away.assets.cargo).toEqual({});
+  away.room.send(MSG.stop);
+  await vi.waitFor(() => expect(away.assets.cargo).toEqual({ autoMiner1: 1 }));
+  expect(away.assets.stations.haven!.miners).toEqual([]);
+  await away.room.leave();
+});
+
+it("recalls miners at their station only", async () => {
+  const miner = { id: 3, miner: "autoMiner1", rockId: rock.id, from: rock.position, launchAt: 1, startAt: 1 } as const;
+  const stations = { haven: { storage: {}, factories: [], miners: [miner], since: Date.now() - 600_000 } };
+  const away = await join(await newPilot({ flight: besideRock(rock), stations }));
+  away.room.send(MSG.recallMiner, 3);
+  await away.room.request(MSG.time);
+  expect(away.assets.stations.haven!.miners).toHaveLength(1);
+  await away.room.leave();
+
+  const docked = await join(await newPilot({ stations }));
+  docked.room.send(MSG.recallMiner, 3);
+  await vi.waitFor(() => expect(docked.assets.stations.haven!.miners).toEqual([]));
+  expect(docked.assets.stations.haven!.storage.autoMiner1).toBe(1);
+  expect(docked.assets.stations.haven!.storage[rock.mineral]).toBeCloseTo(20, 0);
+  await docked.room.leave();
+});
+
 it("does not mine with a full hold", async () => {
   const pilot = await join(await newPilot({ flight: besideRock(rock), cargo: { ferrite: 100 } }));
   pilot.room.send(MSG.mine, rock.id);

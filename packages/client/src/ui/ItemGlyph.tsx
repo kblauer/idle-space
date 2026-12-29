@@ -1,4 +1,4 @@
-import { type ComponentId, isModuleId, type ItemId, ITEMS, type MineralId, type ModuleId, shapeOf } from "@idle/shared";
+import { type ComponentId, isModuleId, type ItemId, ITEMS, type MineralId, type MinerId, type ModuleId, shapeOf } from "@idle/shared";
 
 interface Glyph {
   /** Filled with the colour of the item. */
@@ -10,10 +10,11 @@ interface Glyph {
 const INGOT: Glyph = { body: "M-3 -3H3L4.8 3.2H-4.8z", lines: "M-3 -3 -2.2 0.4H2.2L3 -3M-2.2 0.4 -4.8 3.2M2.2 0.4 4.8 3.2" };
 const CRYSTAL: Glyph = { body: "M0 -4.9 3.4 -1.6 2 4.7H-2L-3.4 -1.6z", lines: "M-3.4 -1.6H3.4M0 -4.9 -1.1 -1.6 -0.6 4.7M0 -4.9 1.1 -1.6" };
 const DISC = "M0 -4.6A4.6 4.6 0 1 1 0 4.6 4.6 4.6 0 1 1 0 -4.6z";
+const MINER = "M-4.8 -3H-2V-4.4H2V-3H4.8V-0.6H2V1L0 4.9 -2 1V-0.6H-4.8z";
 const HEXAGON = "M-2.5 -4.4H2.5L5 0 2.5 4.4H-2.5L-5 0z";
 
 /** Each fits into 10 by 10 units around the middle. Modules show the shape that they have in the ship's grid. */
-const GLYPHS: Readonly<Record<MineralId | ComponentId, Glyph>> = {
+const GLYPHS: Readonly<Record<MineralId | ComponentId | MinerId, Glyph>> = {
   silicate: { body: "M-2 -4.5 2.5 -4 4.8 0 2.5 4.3 -2.8 4 -4.8 -0.5z", lines: "M-2 -4.5 -0.4 -0.8 4.8 0M-0.4 -0.8 -2.8 4" },
   ferrite: { body: "M-3.6 -3.4 0.6 -4.6 4.7 -1.6 3.8 3.2 -0.8 4.6 -4.6 1.6z", lines: "M0.6 -4.6 0.8 0 4.7 -1.6M0.8 0 -0.8 4.6M0.8 0 -4.6 1.6" },
   cobalt: { body: "M-4.6 4.4 -4.2 -0.8 -2.2 -2.4 -1 -0.6 0.6 -4.8 3 -3 3.2 0.4 4.6 1.6 4.2 4.4z", lines: "M-1 -0.6 -1.2 4.4M0.6 -4.8 1 4.4M3.2 0.4 2.8 4.4" },
@@ -38,6 +39,11 @@ const GLYPHS: Readonly<Record<MineralId | ComponentId, Glyph>> = {
   processor: { body: "M-3.6 -3.6H-2.6V-4.9H-1.4V-3.6H1.4V-4.9H2.6V-3.6H3.6V3.6H2.6V4.9H1.4V3.6H-1.4V4.9H-2.6V3.6H-3.6z", lines: "M-1.7 -1.7H1.7V1.7H-1.7z" },
   emitter: { body: "M-4.6 -3.8H-1.2L4.8 -1.4V1.4L-1.2 3.8H-4.6z", lines: "M-1.2 -3.8V3.8M1 0H4.8" },
   reactorCore: { body: DISC, lines: "M0 -1.4V-4.6M1.2 0.7 4 2.3M-1.2 0.7 -4 2.3M0 -1.4A1.4 1.4 0 1 1 0 1.4 1.4 1.4 0 1 1 0 -1.4z" },
+
+  // One line on the body for each mark.
+  autoMiner1: { body: MINER, lines: "M-2 1H2M-2 -1.8H2" },
+  autoMiner2: { body: MINER, lines: "M-2 1H2M-2 -2.6H2M-2 -1H2" },
+  autoMiner3: { body: MINER, lines: "M-2 1H2M-2 -3H2M-2 -1.8H2M-2 -0.6H2" },
 };
 
 function moduleGlyph(id: ModuleId): Glyph {

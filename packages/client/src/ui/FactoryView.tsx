@@ -10,6 +10,7 @@ import {
   type Layout,
   layoutPrice,
   MACHINES,
+  minerIncome,
   type PartKind,
   solveFlow,
   type Square,
@@ -143,7 +144,10 @@ export function FactoryView({ stationId, index, docked, now, online }: FactoryVi
 
   const planned = changed ? withDraft(factories, index, layout) : factories;
   // A draft shows what it could do. What is built shows what it does.
-  const flow = changed ? solveFlow(planned, () => false) : flowWith(planned, storageAt({ ...holdings, factories }, now));
+  const income = minerIncome(holdings.miners ?? [], now);
+  const flow = changed
+    ? solveFlow(planned, () => false)
+    : flowWith(planned, storageAt({ ...holdings, factories }, now), income);
   const own: FactoryFlow = flow.factories[index] ?? NO_FLOW;
   // The order of the parts must match the flow, also when the draft only differs in it.
   const shown = planned[index]?.layout ?? NO_PARTS;

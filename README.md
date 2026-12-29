@@ -36,7 +36,8 @@ PostgreSQL store tests are skipped unless `TEST_DATABASE_URL` points to a migrat
 - **Progress is a function of time.** A flight is stored once as a list of legs with departure and arrival. Any
   position is calculated from it, so trips continue while a pilot is offline and need no server ticks. Manual
   flying works the same way: each helm order starts a new leg. Mining is stored as a rock with a start and an end.
-  A factory is a network of steady rates, which only change when the storage runs out of something.
+  A factory is a network of steady rates, which only change when the storage runs out of something. Auto-miners add
+  steady rates to the storage of their station.
 - **Real scale.** Positions and sizes are in metres, and a system has its star at the origin. Ships are about 36 m
   long, stations 3 km across, and planets thousands of kilometres.
 - **Generated worlds are seeded.** Asteroid belts and their rocks are random, but come out the same on the server and on
@@ -86,6 +87,22 @@ autopilot flies there first if it is more than 1 km away. Each cycle of 6 s adds
 for 100. Mining goes on while the pilot is offline, until the hold is full or the ship is ordered elsewhere. Every station
 buys everything under **Sell**. Minerals have fixed prices, and each production step adds 20% to the value of what goes in.
 
+## Auto-miners
+
+An auto-miner stays at an asteroid and sends what it mines to the storage of a station in the same system. Load it into
+the hold, choose it under **Cargo**, then **Fire at an asteroid**, and pick a station and one of the asteroids, which are
+listed by distance. The autopilot flies there first if it is out of range, and the miner is fired on arrival, even if the
+pilot is offline. Giving up the trip keeps the miner in the hold.
+
+| Miner | Efficiency | Units per minute | Made of |
+|---|---|---|---|
+| Mk I | 20% | 2 | 8 silicon, in an assembler |
+| Mk II | 50% | 5 | A Mk I, servo motors and frames, in a shipyard |
+| Mk III | 100% | 10 | A Mk II, beam emitters and processors, in a shipyard |
+
+They work until they are recalled under **Station**, which puts them back into the storage there. Each pilot can have 10 at
+work. The tiers are in `packages/shared/src/autoMiners.ts`, and `launch.ts` has the rules for firing.
+
 ## Factories
 
 While docked, open **Station** to move cargo into the station's storage and to buy factories. The storage has no limit, and
@@ -100,8 +117,8 @@ built. Machines cost credits, which are paid back when they are removed.
 |---|---|---|
 | Smelter | 2 × 2 | Metals and silicon from minerals |
 | Press | 2 × 2 | Rods, wafers, coils and filaments |
-| Assembler | 3 × 3 | Frames, motors and circuits, and drive cores, processors and reactor cores from those |
-| Shipyard | 4 × 4 | Ship modules |
+| Assembler | 3 × 3 | Frames, motors and circuits, and drive cores, processors and reactor cores from those. Mk I auto-miners |
+| Shipyard | 4 × 4 | Ship modules and better auto-miners |
 
 Machines take items along their whole back and put their product out along their whole front, one belt per square. When
 a belt brings a machine something new, the machine chooses a recipe that uses it, unless its own already uses as much of

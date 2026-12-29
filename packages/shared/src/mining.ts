@@ -49,6 +49,19 @@ export function stopMining(assets: Assets, now: number): Assets {
   return { ...assets, cargo: cargoAt(assets, now), mining: null };
 }
 
+/** Takes something out of the hold without a pause in mining. Null when the hold does not contain all of it. */
+export function takeWhileMining(assets: Assets, taken: Cargo, now: number): Assets | null {
+  const stopped = stopMining(assets, now);
+  const cargo = takeCargo(stopped.cargo, taken);
+  if (!cargo) return null;
+  const { mining } = assets;
+  if (!mining || now >= mining.endAt) return { ...stopped, cargo };
+  const { cycleMs = MINING_CYCLE_MS } = mining;
+  // The units so far are in the hold now. The cycle that has begun goes on, and there is room for more.
+  const startAt = mining.startAt + Math.floor(miningCycles(mining, now)) * cycleMs;
+  return { ...stopped, cargo, mining: { ...mining, startAt, endAt: mining.endAt + unitsIn(taken) * cycleMs } };
+}
+
 /** Null when the hold is full, or when this rock is already being mined. */
 export function startMining(assets: Assets, rock: Rock, startAt: number, now: number): Assets | null {
   const { mining } = assets;

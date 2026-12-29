@@ -14,6 +14,10 @@ export const MSG = {
   helm: "helm",
   /** Client -> server. Payload: rock id. Flies there first if it is out of range. */
   mine: "mine",
+  /** Client -> server. Payload: `FireOrder`. Flies to the asteroid first if it is out of range. */
+  fireMiner: "fireMiner",
+  /** Client -> server. Payload: id of a miner that supplies the station the ship is docked at. Puts it into the storage. */
+  recallMiner: "recallMiner",
   /** Client -> server. Payload: `Cargo`, what to sell to the station the ship is docked at. */
   sell: "sell",
   /** Client -> server. Payload: `Cargo`, what to sell from the storage of the station the ship is docked at. */

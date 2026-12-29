@@ -304,6 +304,51 @@ test("a pilot arranges several windows, and finds them again after a reload", as
   await context.close();
 });
 
+test("a pilot fires an auto-miner at an asteroid from the list, and recalls it", async ({ browser }, testInfo) => {
+  test.slow();
+  const { context, page, errors } = await launchPilot(browser);
+  const trip = page.getByTestId("own-trip");
+  const debug = page.getByRole("dialog", { name: "Debug" });
+  const cargo = page.getByRole("dialog", { name: "Cargo" });
+  const station = page.getByRole("dialog", { name: "Station" });
+  await page.getByRole("button", { name: "Debug" }).click();
+  await debug.getByRole("combobox", { name: "Item" }).selectOption("autoMiner1");
+  await debug.getByRole("spinbutton", { name: "Units" }).fill("1");
+  await debug.getByRole("button", { name: "Give items" }).click();
+  await debug.getByRole("combobox", { name: "Place" }).selectOption("drift");
+  await debug.getByRole("button", { name: "Go to place" }).click();
+  await expect(trip).toHaveText("Near The Drift");
+  await debug.getByRole("button", { name: "Close debug" }).click();
+
+  await page.getByRole("button", { name: "Cargo" }).click();
+  await cargo.getByRole("button", { name: "Auto-miner Mk I" }).click();
+  await cargo.getByRole("button", { name: "Fire at an asteroid" }).click();
+  await cargo.getByRole("combobox", { name: "Deliver to" }).selectOption({ label: "Haven Station" });
+  await testInfo.attach("aiming", { body: await page.screenshot(), contentType: "image/png" });
+  await cargo.getByRole("list", { name: /^Asteroids/ }).getByRole("button").first().click();
+  await expect(trip).toHaveText(/^Approaching .+ asteroid to fire a miner$/);
+  await expect(cargo).toContainText("The hold is empty.");
+  await page.getByRole("button", { name: "Close cargo" }).click();
+  await expect(trip).toHaveText("Holding position in Meridian", { timeout: 90_000 });
+  // The miner needs a few seconds to get there.
+  await page.waitForTimeout(6_000);
+  await testInfo.attach("miner", { body: await page.screenshot(), contentType: "image/png" });
+
+  await page.getByRole("button", { name: "Debug" }).click();
+  await debug.getByRole("combobox", { name: "Place" }).selectOption("haven");
+  await debug.getByRole("button", { name: "Go to place" }).click();
+  await expect(trip).toHaveText("Docked at Haven Station");
+  await debug.getByRole("button", { name: "Close debug" }).click();
+  await page.getByRole("button", { name: "Station", exact: true }).click();
+  const miners = station.getByRole("region", { name: "Auto-miners" });
+  await expect(miners).toContainText("2/min");
+  await miners.getByRole("button", { name: "Recall" }).click();
+  await expect(miners).toBeHidden();
+  await expect(station.getByRole("row", { name: /^Auto-miner Mk I 1 / })).toBeVisible();
+  expect(errors).toEqual([]);
+  await context.close();
+});
+
 // Guests may debug, because there are none on the live site.
 test("a tester gets credits and modules, and teleports", async ({ browser }) => {
   test.slow();

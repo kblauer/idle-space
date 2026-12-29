@@ -1,4 +1,4 @@
-import { findSystem, isEclipsed, normalize, scale, type StarSystem } from "@idle/shared";
+import { deployedMiners, findSystem, isEclipsed, normalize, scale, type StarSystem } from "@idle/shared";
 import { Canvas, useFrame } from "@react-three/fiber";
 import { useRef, useState } from "react";
 import { type DirectionalLight, MathUtils } from "three";
@@ -13,6 +13,7 @@ import { frame, updateFrame, useSystemId } from "./frame";
 import { updateMarkers } from "./markers";
 import { PlanetMesh } from "./PlanetMesh";
 import { ShipMesh } from "./ShipMesh";
+import { MinerMesh } from "./MinerMesh";
 import { MiningBeam } from "./MiningBeam";
 import { Dust, Sky } from "./Sky";
 import { StarMesh } from "./StarMesh";
@@ -22,6 +23,7 @@ export function Scene() {
   const system = findSystem(useSystemId())!;
   const ships = useGame((state) => state.ships);
   const playerId = useGame((state) => state.playerId);
+  const assets = useGame((state) => state.assets);
   const [resolution, setResolution] = useState(START_RESOLUTION);
 
   return (
@@ -44,6 +46,10 @@ export function Scene() {
         <ShipMesh key={ship.id} ship={ship} own={ship.id === playerId} />
       ))}
       {Object.values(ships).map((ship) => ship.mining && <MiningBeam key={ship.id} ship={ship} job={ship.mining} />)}
+      {deployedMiners(assets).map((deployed) => (
+        // Ids are only unique at each station.
+        <MinerMesh key={`${deployed.id}:${deployed.rockId}:${deployed.launchAt}`} deployed={deployed} />
+      ))}
       <DriveEffect />
     </Canvas>
   );
