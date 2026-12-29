@@ -1,4 +1,4 @@
-import { inputsOf, type ItemId, ITEMS, MACHINE_IDS, MACHINES, productsOf } from "@idle/shared";
+import { inputsOf, type ItemId, ITEMS, MACHINE_IDS, MACHINES, productsOf, usesOf } from "@idle/shared";
 import { memo, useEffect, useRef, useState } from "react";
 import { PartIcon } from "./FactoryParts";
 import { formatRate } from "./format";
@@ -13,12 +13,16 @@ interface RecipesWindowProps {
 
 /** Everything that machines can make, and how. */
 export function RecipesWindow({ first, onClose }: RecipesWindowProps) {
-  const [product, setProduct] = useState<ItemId>(first ?? productsOf(MACHINE_IDS[0]!)[0]!);
+  /** From what was chosen in the list to what is shown. */
+  const [path, setPath] = useState<Path>([first ?? productsOf(MACHINE_IDS[0]!)[0]!]);
+  const product = path.at(-1)!;
   const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     dialog.current?.showModal();
-    dialog.current?.querySelector('[aria-pressed="true"]')?.scrollIntoView({ block: "nearest" });
   }, []);
+  useEffect(() => {
+    dialog.current?.querySelector('[aria-pressed="true"]')?.scrollIntoView({ block: "nearest" });
+  }, [product]);
   return (
     <dialog
       ref={dialog}
@@ -45,7 +49,7 @@ export function RecipesWindow({ first, onClose }: RecipesWindowProps) {
               <ul>
                 {productsOf(machine).map((id) => (
                   <li key={id}>
-                    <button type="button" aria-pressed={id === product} onClick={() => setProduct(id)}>
+                    <button type="button" aria-pressed={id === product} onClick={() => setPath([id])}>
                       <ItemName id={id} />
                     </button>
                   </li>
@@ -54,30 +58,65 @@ export function RecipesWindow({ first, onClose }: RecipesWindowProps) {
             </section>
           ))}
         </nav>
-        <RecipeDetail key={product} product={product} onChoose={setProduct} />
+        <RecipeDetail key={product} path={path} onGo={setPath} />
       </div>
     </dialog>
   );
 }
 
+type Path = readonly ItemId[];
+
 interface RecipeDetailProps {
-  product: ItemId;
-  onChoose(item: ItemId): void;
+  path: Path;
+  onGo(path: Path): void;
 }
 
-const RecipeDetail = memo(function RecipeDetail({ product, onChoose }: RecipeDetailProps) {
+const RecipeDetail = memo(function RecipeDetail({ path, onGo }: RecipeDetailProps) {
+  const product = path.at(-1)!;
+  /** What is already on the path is gone back to. */
+  const choose = (item: ItemId) => {
+    const before = path.indexOf(item);
+    onGo(before < 0 ? [...path, item] : path.slice(0, before + 1));
+  };
   const { name, recipe } = ITEMS[product];
   const { width, height, steps, lines } = chartOf(product);
+  const uses = usesOf(product);
+  const crumbs = useRef<HTMLOListElement>(null);
   const scroll = useRef<HTMLDivElement>(null);
   // Long chains do not fit on small screens. The product is on the right.
   useEffect(() => {
     scroll.current?.scrollTo({ left: width });
   }, [width]);
+  useEffect(() => {
+    crumbs.current?.scrollTo({ left: crumbs.current.scrollWidth });
+  }, [path]);
   if (!recipe) return null;
   return (
     <section className="recipe-detail" aria-label={name}>
-      <h2>{name}</h2>
+      <nav aria-label="Path">
+        <ol ref={crumbs} className="recipe-path">
+          {path.slice(0, -1).map((item) => (
+            <li key={item}>
+              <button type="button" onClick={() => choose(item)}>
+                <ItemName id={item} />
+              </button>
+            </li>
+          ))}
+          <li aria-current="page">
+            <h2>{name}</h2>
+          </li>
+        </ol>
+      </nav>
       <RecipeText product={product} />
+      <section className="recipe-uses" aria-label="Used to make">
+        <h3>Used to make</h3>
+        {uses.map((item) => (
+          <button key={item} type="button" onClick={() => choose(item)}>
+            <ItemName id={item} />
+          </button>
+        ))}
+        {uses.length === 0 && <span className="muted">Nothing else. It can be fitted to your ship.</span>}
+      </section>
       <p className="muted">
         What keeps one {MACHINES[recipe.machine].name.toLowerCase()} busy. Numbers on the lines are units for each cycle.
       </p>
@@ -114,7 +153,7 @@ const RecipeDetail = memo(function RecipeDetail({ product, onChoose }: RecipeDet
                   borderLeftColor: machine ? MACHINES[machine].color : "#9aa7bd",
                 }}
                 disabled={!machine || item === product}
-                onClick={() => onChoose(item)}
+                onClick={() => choose(item)}
               >
                 <ItemName id={item} />
                 <span className="muted">

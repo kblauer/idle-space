@@ -106,7 +106,8 @@ On a keyboard, the buttons show their keys. All but `Esc` can be changed under *
 | `Esc` | Cancel, clear the selection, then close the factory |
 
 **Recipes** on the factory screen lists everything that machines can make. Choosing one shows a flowchart of all its steps
-from the minerals on, with the number of machines that keep each other busy.
+from the minerals on, with the number of machines that keep each other busy, and what it is used to make. Following those
+buttons or the steps of the chart shows the path so far, which leads back.
 
 Recipes are in `packages/shared/src/items.ts` and `modules.ts`, and `flow.ts` works out the rates. Belts carry 60 units per
 minute. Items on the same belt do not block each other: one that is not needed waits, and the others move on. Belts fill at
