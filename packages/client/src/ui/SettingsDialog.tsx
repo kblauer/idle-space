@@ -1,4 +1,6 @@
 import { useEffect, useState } from "react";
+import { play } from "../audio";
+import { type Channel, setVolume, useVolume } from "../audio/volume";
 import {
   type Action,
   ACTIONS,
@@ -18,8 +20,38 @@ import { Window } from "./Window";
 export function SettingsDialog() {
   return (
     <Window title="Settings">
+      <Sound />
       <Controls />
     </Window>
+  );
+}
+
+const CHANNELS: Record<Channel, string> = { music: "Music", effects: "Effects" };
+
+function Sound() {
+  const volume = useVolume();
+  return (
+    <section aria-labelledby="sound-title">
+      <h2 id="sound-title">Sound</h2>
+      {(Object.keys(CHANNELS) as Channel[]).map((channel) => (
+        <label key={channel} className="volume">
+          <span>{CHANNELS[channel]}</span>
+          <input
+            type="range"
+            min={0}
+            max={1}
+            step={0.05}
+            value={volume[channel]}
+            aria-label={`${CHANNELS[channel]} volume`}
+            onChange={(event) => {
+              setVolume(channel, event.target.valueAsNumber);
+              if (channel === "effects") play("change");
+            }}
+          />
+          <span>{Math.round(volume[channel] * 100)}%</span>
+        </label>
+      ))}
+    </section>
   );
 }
 

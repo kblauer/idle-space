@@ -404,6 +404,18 @@ input:is([type="number"], :not([type])) {
   background: #0e1321;
 }
 
+.volume {
+  display: grid;
+  grid-template-columns: 60px minmax(0, 1fr) 44px;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+}
+
+.volume span:last-child {
+  text-align: right;
+}
+
 .bindings {
   display: grid;
   gap: 4px;
