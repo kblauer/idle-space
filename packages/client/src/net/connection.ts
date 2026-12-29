@@ -1,6 +1,9 @@
 import { Client, type Room } from "@colyseus/sdk";
 import {
   type Assets,
+  type Blueprint,
+  type BlueprintList,
+  type BlueprintResult,
   type Cargo,
   CLOSE_REPLACED,
   type DesignOrder,
@@ -50,6 +53,31 @@ export async function rename(name: string): Promise<NameResult> {
     return (await room?.request(MSG.rename, name)) ?? "failed";
   } catch {
     return "failed";
+  }
+}
+
+/** Null when they could not be loaded. */
+export async function loadBlueprints(): Promise<Blueprint[] | null> {
+  try {
+    return ((await room?.request(MSG.blueprints)) as BlueprintList | undefined)?.blueprints ?? null;
+  } catch {
+    return null;
+  }
+}
+
+export async function saveBlueprint(blueprint: Omit<Blueprint, "id">): Promise<BlueprintResult> {
+  try {
+    return (await room?.request(MSG.saveBlueprint, blueprint)) ?? { result: "failed" };
+  } catch {
+    return { result: "failed" };
+  }
+}
+
+export async function deleteBlueprint(id: string): Promise<boolean> {
+  try {
+    return (await room?.request(MSG.deleteBlueprint, id)) ?? false;
+  } catch {
+    return false;
   }
 }
 

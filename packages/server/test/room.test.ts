@@ -3,6 +3,8 @@ import { Client, type Room } from "@colyseus/sdk";
 import {
   type Account,
   type Assets,
+  BLUEPRINT_LIMIT,
+  type BlueprintResult,
   CLOSE_REPLACED,
   findPlace,
   type Flight,
@@ -335,6 +337,30 @@ it("fits modules from the storage, which make the ship better", async () => {
   const again = await join(cookie);
   expect(again.assets.fitting).toEqual([module]);
   await again.room.leave();
+});
+
+it("keeps the blueprints of each pilot, up to the limit", async () => {
+  const cookie = await newPilot();
+  const { room } = await join(cookie);
+  const parts: Part[] = [{ kind: "import", x: 4, y: 4, direction: 0, item: "ferrite" }];
+  const saved: BlueprintResult = await room.request(MSG.saveBlueprint, { name: "Ore", parts });
+  if (saved.result !== "ok") throw new Error(saved.result);
+  expect(saved.blueprint).toMatchObject({ name: "Ore", parts });
+  expect(await room.request(MSG.saveBlueprint, { name: "", parts })).toEqual({ result: "failed" });
+
+  const other = await join(await newPilot());
+  expect(await other.room.request(MSG.blueprints)).toEqual({ blueprints: [] });
+  await other.room.request(MSG.deleteBlueprint, saved.blueprint.id);
+  expect(await room.request(MSG.blueprints)).toEqual({ blueprints: [saved.blueprint] });
+  expect(await room.request(MSG.deleteBlueprint, "not an id")).toBe(false);
+  expect(await room.request(MSG.deleteBlueprint, saved.blueprint.id)).toBe(true);
+  expect(await room.request(MSG.blueprints)).toEqual({ blueprints: [] });
+
+  const load = vi.spyOn(store, "blueprints").mockResolvedValue(Array(BLUEPRINT_LIMIT).fill(saved.blueprint));
+  expect(await room.request(MSG.saveBlueprint, { name: "Ore", parts })).toEqual({ result: "full" });
+  load.mockRestore();
+  await room.leave();
+  await other.room.leave();
 });
 
 it("hides storage errors from clients", async () => {

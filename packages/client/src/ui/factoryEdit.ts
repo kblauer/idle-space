@@ -13,31 +13,54 @@ import {
   squareId,
   STEPS,
   suitsFloor,
+  turned,
 } from "@idle/shared";
 import { create } from "zustand";
 import type { FactoryRef } from "./state";
 
+interface Draft {
+  /** Missing when there is nothing but what is built. */
+  layout?: Layout;
+  /** What undo and redo lead to, the next one last. */
+  past: readonly Layout[];
+  future: readonly Layout[];
+}
+
+const NO_DRAFT: Draft = { past: [], future: [] };
+const MAX_STEPS = 200;
 /** Designs that are not built yet, by factory. They are kept while the editor is closed. */
-const useDrafts = create<Record<string, Layout>>()(() => ({}));
+const useDrafts = create<Record<string, Draft>>()(() => ({}));
 const keyOf = ({ stationId, index }: FactoryRef) => `${stationId}:${index}`;
 
-export function useDraft(factory: FactoryRef): Layout | undefined {
-  return useDrafts((drafts) => drafts[keyOf(factory)]);
+export function useDraft(factory: FactoryRef): Draft {
+  return useDrafts((drafts) => drafts[keyOf(factory)] ?? NO_DRAFT);
 }
 
-export function draftOf(factory: FactoryRef): Layout | undefined {
-  return useDrafts.getState()[keyOf(factory)];
+export function draftOf(factory: FactoryRef): Draft {
+  return useDrafts.getState()[keyOf(factory)] ?? NO_DRAFT;
 }
 
-export function setDraft(factory: FactoryRef, layout: Layout): void {
-  useDrafts.setState({ [keyOf(factory)]: layout });
+/** `before` is what undo returns to. Without it, the change belongs to the step before. */
+export function setDraft(factory: FactoryRef, layout: Layout | undefined, before?: Layout): void {
+  const { past } = draftOf(factory);
+  const next = { layout, past: before ? [...past, before].slice(-MAX_STEPS) : past, future: [] };
+  useDrafts.setState({ [keyOf(factory)]: next });
 }
 
-export function dropDraft(factory: FactoryRef): void {
-  const rest = { ...useDrafts.getState() };
-  delete rest[keyOf(factory)];
-  useDrafts.setState(rest, true);
+export function undo(factory: FactoryRef, current: Layout): void {
+  const { past, future } = draftOf(factory);
+  const layout = past.at(-1);
+  if (layout) useDrafts.setState({ [keyOf(factory)]: { layout, past: past.slice(0, -1), future: [...future, current] } });
 }
+
+export function redo(factory: FactoryRef, current: Layout): void {
+  const { past, future } = draftOf(factory);
+  const layout = future.at(-1);
+  if (layout) useDrafts.setState({ [keyOf(factory)]: { layout, past: [...past, current], future: future.slice(0, -1) } });
+}
+
+/** What was last copied, from the top left corner of the floor. Can be pasted into other factories. */
+export const useClipboard = create<{ parts: Layout | null }>()(() => ({ parts: null }));
 
 const plans = new WeakMap<Layout, readonly Factory[]>();
 
@@ -82,11 +105,100 @@ export function removeAt(layout: Layout, square: Square): Layout {
 
 /** Null when a machine is in the way or the part cannot be there. Belts and ports are replaced. */
 export function placePart(layout: Layout, part: Part): Layout | null {
-  if (!suitsFloor(part)) return null;
-  const covered = new Set(floorSquaresOf(part));
+  return placeParts(layout, [part]);
+}
+
+/** The same for several parts, all or none. */
+export function placeParts(layout: Layout, parts: Layout): Layout | null {
+  if (parts.length === 0 || !parts.every(suitsFloor)) return null;
+  const covered = new Set(parts.flatMap(floorSquaresOf));
   const inTheWay = (other: Part) => floorSquaresOf(other).some((square) => covered.has(square));
   if (layout.some((other) => isMachine(other.kind) && inTheWay(other))) return null;
-  return [...layout.filter((other) => !inTheWay(other)), part];
+  return [...layout.filter((other) => !inTheWay(other)), ...parts];
+}
+
+/** Without the parts that are at the same places as these. */
+export function removeParts(layout: Layout, parts: Layout): Layout {
+  const squares = new Set(parts.map(({ x, y }) => squareId(x, y)));
+  return layout.filter(({ x, y }) => !squares.has(squareId(x, y)));
+}
+
+/** Without ports that are not at the edge. */
+export function withoutStrayPorts(parts: Layout): Layout {
+  return parts.filter((part) => (part.kind !== "import" && part.kind !== "export") || suitsFloor(part));
+}
+
+/** The parts at some squares, each once. */
+export function partsAt(layout: Layout, squares: readonly Square[]): Layout {
+  return layout.filter((part) => squares.some((square) => covers(part, square)));
+}
+
+export interface Box extends Square {
+  width: number;
+  height: number;
+}
+
+export function boxBetween(a: Square, b: Square): Box {
+  return {
+    x: Math.min(a.x, b.x),
+    y: Math.min(a.y, b.y),
+    width: Math.abs(a.x - b.x) + 1,
+    height: Math.abs(a.y - b.y) + 1,
+  };
+}
+
+/** What is at least partly in the box. */
+export function partsIn(layout: Layout, box: Box): Layout {
+  return layout.filter(({ kind, x, y }) => {
+    const size = sizeOf(kind);
+    return x < box.x + box.width && y < box.y + box.height && x + size > box.x && y + size > box.y;
+  });
+}
+
+/** The smallest box around all parts. */
+export function boxAround(parts: Layout): Box {
+  const x = Math.min(...parts.map((part) => part.x));
+  const y = Math.min(...parts.map((part) => part.y));
+  return {
+    x,
+    y,
+    width: Math.max(...parts.map((part) => part.x + sizeOf(part.kind))) - x,
+    height: Math.max(...parts.map((part) => part.y + sizeOf(part.kind))) - y,
+  };
+}
+
+/** Moves the box around all parts to a square, or as close as the floor allows. */
+export function movedParts(parts: Layout, to: Square): Layout {
+  if (parts.length === 1) return [movedPart(parts[0]!, to)];
+  const box = boxAround(parts);
+  const dx = Math.max(0, Math.min(FLOOR_WIDTH - box.width, to.x)) - box.x;
+  const dy = Math.max(0, Math.min(FLOOR_HEIGHT - box.height, to.y)) - box.y;
+  return parts.map((part) => {
+    const moved = { ...part, x: part.x + dx, y: part.y + dy };
+    return part.kind === "import" && leadsAway(moved) ? { ...moved, direction: inwards(moved)! } : moved;
+  });
+}
+
+/** From the top left corner of the floor. */
+export function atCorner(parts: Layout): Layout {
+  const { x, y } = boxAround(parts);
+  return parts.map((part) => ({ ...part, x: part.x - x, y: part.y - y }));
+}
+
+/** Turns parts as a whole. The top left corner of the box around them stays. */
+export function turnedParts(parts: Layout, by: 1 | -1): Layout {
+  const box = boxAround(parts);
+  return parts.map((part) => {
+    const size = sizeOf(part.kind);
+    const x = part.x - box.x;
+    const y = part.y - box.y;
+    return {
+      ...part,
+      x: box.x + (by === 1 ? box.height - y - size : y),
+      y: box.y + (by === 1 ? x : box.width - x - size),
+      direction: turned(part.direction, by),
+    };
+  });
 }
 
 /** A new part around a square, moved so that it is on the floor. */
@@ -104,7 +216,7 @@ export function partAround(kind: PartKind, { x, y }: Square, direction: Directio
 }
 
 /** The same part somewhere else on the floor. */
-export function movedPart(part: Part, { x, y }: Square): Part {
+function movedPart(part: Part, { x, y }: Square): Part {
   const size = sizeOf(part.kind);
   const moved = {
     ...part,
@@ -114,6 +226,14 @@ export function movedPart(part: Part, { x, y }: Square): Part {
   // A port at another side of the floor must lead inwards from there.
   if (part.kind !== "import" || inwards(moved) === inwards(part)) return moved;
   return { ...moved, direction: inwards(moved) ?? part.direction };
+}
+
+/** Whether a port at the edge leads off the floor. */
+function leadsAway(part: Part): boolean {
+  const step = STEPS[part.direction];
+  const x = part.x + step.x;
+  const y = part.y + step.y;
+  return inwards(part) !== undefined && (x < 0 || y < 0 || x >= FLOOR_WIDTH || y >= FLOOR_HEIGHT);
 }
 
 function inwards({ x, y }: Square): Direction | undefined {

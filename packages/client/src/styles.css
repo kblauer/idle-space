@@ -391,6 +391,19 @@ input:is([type="number"], :not([type])) {
   font-size: 15px;
 }
 
+.window h3 {
+  margin: 12px 0 4px;
+  font-size: 14px;
+}
+
+/* Stays in view below the long list. */
+.window .settings-message:not(:empty) {
+  position: sticky;
+  bottom: -10px;
+  padding: 8px 0;
+  background: #0e1321;
+}
+
 .bindings {
   display: grid;
   gap: 4px;
@@ -767,6 +780,10 @@ select {
   }
 }
 
+.tools button:disabled {
+  opacity: 0.4;
+}
+
 .header-buttons {
   display: flex;
   gap: 8px;
@@ -827,6 +844,14 @@ select {
   stroke: #56657f;
   stroke-width: 0.05;
   stroke-dasharray: 0.15 0.1;
+}
+
+/* The area that is being selected. */
+.floor-box {
+  fill: rgb(111 211 255 / 12%);
+  stroke: #6fd3ff;
+  stroke-width: 0.06;
+  stroke-dasharray: 0.2 0.12;
 }
 
 .floor-ghost {
@@ -1325,6 +1350,68 @@ select {
 
 .recipe-product {
   outline: 2px solid #ffb454;
+}
+
+/* The blueprints. */
+.blueprints {
+  width: min(860px, calc(100vw - 24px));
+}
+
+.blueprints p {
+  margin: 0;
+}
+
+.blueprint-form {
+  display: flex;
+  align-items: end;
+  gap: 8px;
+}
+
+.blueprint-form label {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 4px;
+}
+
+.blueprint-form input {
+  width: 100%;
+  min-height: 44px;
+}
+
+.blueprint-drawing {
+  width: 100%;
+  height: 130px;
+  border-radius: 6px;
+  background: #0b1020;
+}
+
+.blueprint-form .blueprint-drawing {
+  flex: none;
+  width: 90px;
+  height: 66px;
+}
+
+.blueprint-list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(240px, 100%), 1fr));
+  align-content: start;
+  gap: 8px;
+}
+
+.blueprint-list li {
+  display: grid;
+  gap: 2px;
+  padding: 8px;
+  border: 1px solid #26314a;
+  border-radius: 8px;
+  overflow-wrap: anywhere;
 }
 
 /* The ship's modules. */

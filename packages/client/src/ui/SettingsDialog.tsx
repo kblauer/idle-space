@@ -1,5 +1,17 @@
 import { useEffect, useState } from "react";
-import { type Action, ACTION_IDS, ACTIONS, bind, bindingOf, resetBindings, useBindings } from "./bindings";
+import {
+  type Action,
+  ACTIONS,
+  actionWith,
+  bind,
+  bindingOf,
+  isModifier,
+  resetBindings,
+  type Section,
+  sectionOf,
+  SECTIONS,
+  useBindings,
+} from "./bindings";
 import { Window } from "./Window";
 
 export function SettingsDialog() {
@@ -32,14 +44,15 @@ function Controls() {
         setListening(null);
         return;
       }
-      const binding = bindingOf(event);
+      const { action, slot } = listening;
+      const section = sectionOf(action);
+      if (isModifier(event, section)) return;
+      const binding = bindingOf(event, section);
       if (!binding) {
         setMessage("That key cannot be used. Press another one, or Escape to cancel.");
         return;
       }
-      const { action, slot } = listening;
-      const current = useBindings.getState();
-      const taken = ACTION_IDS.find((id) => id !== action && current[id].some((other) => other?.code === binding.code));
+      const taken = actionWith(binding, action);
       bind(action, slot, binding);
       setMessage(taken ? `${binding.label} was taken from “${ACTIONS[taken]}”.` : "");
       setListening(null);
@@ -54,46 +67,52 @@ function Controls() {
     <section aria-labelledby="controls-title">
       <h2 id="controls-title">Controls</h2>
       <p className="muted">
-        Choose a key to change it, then press the new one. Drag to look around, and scroll or pinch to zoom.
+        Choose a key to change it, then press the new one. Keys for factories can be combined with Ctrl and Shift. In
+        flight, drag to look around, and scroll or pinch to zoom.
       </p>
-      <div className="bindings">
-        {ACTION_IDS.map((action) => (
-          <div key={action} className="binding" role="group" aria-label={ACTIONS[action]}>
-            <span>{ACTIONS[action]}</span>
-            {([0, 1] as const).map((slot) => {
-              const active = listening?.action === action && listening.slot === slot;
-              const binding = bindings[action][slot];
-              const name = `${slot === 0 ? "Main" : "Alternative"} key for ${ACTIONS[action]}`;
-              return (
-                <span key={slot} className="binding-slot">
-                  <button
-                    type="button"
-                    aria-label={`${name}: ${active ? "press a key" : (binding?.label ?? "none")}`}
-                    aria-pressed={active}
-                    onClick={() => {
-                      setMessage("");
-                      setListening({ action, slot });
-                    }}
-                  >
-                    {active ? "Press a key" : (binding?.label ?? "–")}
-                  </button>
-                  {binding && !active && (
-                    <button
-                      type="button"
-                      className="binding-clear"
-                      aria-label={`Clear ${name}`}
-                      onClick={() => bind(action, slot, null)}
-                    >
-                      ✕
-                    </button>
-                  )}
-                </span>
-              );
-            })}
+      {(Object.keys(SECTIONS) as Section[]).map((section) => (
+        <section key={section} aria-label={SECTIONS[section].title}>
+          <h3>{SECTIONS[section].title}</h3>
+          <div className="bindings">
+            {SECTIONS[section].actions.map((action) => (
+              <div key={action} className="binding" role="group" aria-label={ACTIONS[action]}>
+                <span>{ACTIONS[action]}</span>
+                {([0, 1] as const).map((slot) => {
+                  const active = listening?.action === action && listening.slot === slot;
+                  const binding = bindings[action][slot];
+                  const name = `${slot === 0 ? "Main" : "Alternative"} key for ${ACTIONS[action]}`;
+                  return (
+                    <span key={slot} className="binding-slot">
+                      <button
+                        type="button"
+                        aria-label={`${name}: ${active ? "press a key" : (binding?.label ?? "none")}`}
+                        aria-pressed={active}
+                        onClick={() => {
+                          setMessage("");
+                          setListening({ action, slot });
+                        }}
+                      >
+                        {active ? "Press a key" : (binding?.label ?? "–")}
+                      </button>
+                      {binding && !active && (
+                        <button
+                          type="button"
+                          className="binding-clear"
+                          aria-label={`Clear ${name}`}
+                          onClick={() => bind(action, slot, null)}
+                        >
+                          ✕
+                        </button>
+                      )}
+                    </span>
+                  );
+                })}
+              </div>
+            ))}
           </div>
-        ))}
-      </div>
-      <p className="muted" role="status">
+        </section>
+      ))}
+      <p className="muted settings-message" role="status">
         {message}
       </p>
       <button

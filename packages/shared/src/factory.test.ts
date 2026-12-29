@@ -19,6 +19,7 @@ import {
   layoutPrice,
   loadCargo,
   NO_ASSETS,
+  parseBlueprint,
   parseLayout,
   type Part,
   type PartKind,
@@ -312,6 +313,16 @@ describe("owning factories", () => {
     expect(loaded.stations.haven!.storage).toEqual({ steel: 14.5 });
     expect(sellStored(assets, "haven", { steel: 91 }, 0)).toBeNull();
     expect(sellStored(assets, "haven", { steel: 90 }, 0)!.credits).toBe(100_000 + 90 * ITEMS.steel.price);
+  });
+
+  it("saves blueprints with ports that are not at an edge, but no other impossible parts", () => {
+    const parts = [part("import", 5, 5, 0, "ferrite"), part("belt", 6, 5)];
+    expect(parseLayout(parts)).toBeUndefined();
+    expect(parseBlueprint({ name: " Ore ", parts })).toEqual({ name: "Ore", parts });
+    expect(parseBlueprint({ name: " ", parts })).toBeUndefined();
+    expect(parseBlueprint({ name: "Ore", parts: [] })).toBeUndefined();
+    expect(parseBlueprint({ name: "Ore", parts: [part("belt", 6, 5), part("belt", 6, 5)] })).toBeUndefined();
+    expect(parseBlueprint({ name: "Ore", parts: [part("shipyard", 17, 5)] })).toBeUndefined();
   });
 
   it("rejects layouts that cannot be built", () => {

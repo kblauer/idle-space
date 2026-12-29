@@ -1,6 +1,6 @@
-import type { Assets, Cargo, Flight, MiningJob } from "@idle/shared";
+import type { Assets, Cargo, Flight, Layout, MiningJob } from "@idle/shared";
 import { sql } from "drizzle-orm";
-import { bigint, boolean, integer, jsonb, pgTable, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import { bigint, boolean, index, integer, jsonb, pgTable, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 
 const time = (name: string) => timestamp(name, { withTimezone: true });
 
@@ -93,4 +93,18 @@ export const players = pgTable(
       .on(sql`lower(${table.name})`)
       .where(sql`${table.userId} is not null`),
   ],
+);
+
+export const blueprints = pgTable(
+  "blueprints",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    playerId: uuid("player_id")
+      .notNull()
+      .references(() => players.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    parts: jsonb("parts").$type<Layout>().notNull(),
+    createdAt: time("created_at").notNull().defaultNow(),
+  },
+  (table) => [index("blueprints_player_id").on(table.playerId)],
 );
