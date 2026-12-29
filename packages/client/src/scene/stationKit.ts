@@ -46,6 +46,7 @@ interface Cladding {
   /** The largest panel. */
   cell: number;
   depth: readonly [number, number];
+  /** What the few panels are made of that are not calm. */
   surfaces: readonly Surface[];
   /** How many of the panels have windows. */
   windows?: number;
@@ -99,7 +100,12 @@ export class StationKit {
   /** Mostly the main colours. */
   color(): string {
     const { hull, alt, dark, trim } = this.palette;
-    return this.pick([hull, hull, hull, alt, alt, dark, dark, trim]);
+    return this.pick([hull, hull, hull, hull, hull, alt, alt, alt, dark, trim]);
+  }
+
+  /** Mostly a calm one, so that the detailed ones stand out. */
+  surface(detailed: readonly Surface[]): Surface {
+    return this.chance(0.7) ? this.pick(["smooth", "smooth", "panels"] as const) : this.pick(detailed);
   }
 
   add(size: Triple, at: Triple, color: string, surface: Surface, options: Options = {}): void {
@@ -151,8 +157,10 @@ export class StationKit {
     this.add([width, depth, height], [x, y + (up * height) / 2, z], color, surface, { rotate, ...options });
   }
 
-  /** Panels of random sizes, depths and surfaces that cover a wall. */
+  /** Panels of random sizes and depths that cover a wall. Most look the same, and some are detailed. */
   clad({ axis, sign, at, u, v, cell, depth, surfaces, windows = 0 }: Cladding): void {
+    const calm = this.pick(["smooth", "panels"] as const);
+    const main = this.chance(0.7) ? this.palette.hull : this.palette.alt;
     const cover = (u0: number, u1: number, v0: number, v1: number) => {
       const [width, height] = [u1 - u0, v1 - v0];
       const longest = Math.max(width, height);
@@ -173,11 +181,13 @@ export class StationKit {
       const [cu, cv, cn] = [(u0 + u1) / 2, (v0 + v1) / 2, at + (sign * thick) / 2];
       const lit = this.chance(windows);
       // Windows look odd in between girders.
-      const surface = this.pick(lit ? surfaces.filter((id) => id !== "lattice") : surfaces);
+      const detailed = this.chance(0.22);
+      const surface = detailed ? this.pick(lit ? surfaces.filter((id) => id !== "lattice") : surfaces) : calm;
+      const color = detailed ? this.color() : main;
       const options = { windows: lit };
-      if (axis === "x") this.add([thick, h, w], [cn, cv, cu], this.color(), surface, options);
-      else if (axis === "y") this.add([w, thick, h], [cu, cn, cv], this.color(), surface, options);
-      else this.add([w, h, thick], [cu, cv, cn], this.color(), surface, options);
+      if (axis === "x") this.add([thick, h, w], [cn, cv, cu], color, surface, options);
+      else if (axis === "y") this.add([w, thick, h], [cu, cn, cv], color, surface, options);
+      else this.add([w, h, thick], [cu, cv, cn], color, surface, options);
     };
     cover(...u, ...v);
   }
@@ -191,7 +201,7 @@ export class StationKit {
     for (let i = 0; i < sections; i++) {
       const size = this.between(...height);
       const taper = this.between(0.72, 1);
-      const surface = this.pick(["plates", "paint", "glass", "ribbed", "tiles"] as const);
+      const surface = this.surface(["plates", "paint", "glass", "ribbed", "tiles"]);
       const options = { sides, taper: [taper, taper], windows: true } as const;
       this.column([x, y, z], up, width, width * 0.92, size, this.color(), surface, options);
       y += up * size;
@@ -220,7 +230,7 @@ export class StationKit {
       const [x, z] = place();
       const wide = this.between(...width);
       const tall = height(x, z) * this.between(0.5, 1.2);
-      const surface = this.pick(["plates", "glass", "glass", "paint", "ribbed", "tiles", "machinery"] as const);
+      const surface = this.surface(["plates", "glass", "glass", "paint", "ribbed", "tiles", "machinery"]);
       const taper = this.chance(0.5) ? 1 : this.between(0.55, 0.9);
       const options = { sides: this.pick([4, 4, 4, 4, 6, 8]), taper: [taper, taper], windows: true } as const;
       this.column([x, y, z], up, wide, wide * this.between(0.6, 1.4), tall, this.color(), surface, options);
@@ -232,7 +242,7 @@ export class StationKit {
   ring(radius: number, z: number, sides: number, thick: number, hub: { x: number; y: number }): void {
     const { hull, alt, dark, trim, glow } = this.palette;
     const second = this.pick(["ribbed", "glass", "tiles", "machinery"] as const);
-    const surfaces = [this.pick(["plates", "paint"] as const), second] as const;
+    const surfaces = [this.pick(["smooth", "panels"] as const), second] as const;
     const module = this.whole(0, 2);
     const spokes = this.pick([1, 2]);
     const at = (angle: number, away: number, depth = z): Triple => [Math.cos(angle) * away, Math.sin(angle) * away, depth];
@@ -249,7 +259,7 @@ export class StationKit {
       const turn: Triple = [0, 0, b];
       if (module === 0) {
         const front = { rotate: turn, taper: [0.6, 0.6] } as const;
-        this.add([thick * 2.1, thick * 1.9, thick * 2], at(b, radius, z - thick), hull, "plates", { rotate: turn, windows: true });
+        this.add([thick * 2.1, thick * 1.9, thick * 2], at(b, radius, z - thick), hull, "smooth", { rotate: turn, windows: true });
         this.add([thick * 2, thick * 1.8, thick * 2.2], at(b, radius, z + thick), dark, "machinery", front);
         this.add([thick * 2.2, thick * 0.3, thick], at(b, radius, z - thick), trim, "hazard", { rotate: turn });
       } else if (module === 1) {
@@ -278,7 +288,7 @@ export class StationKit {
   /** A pressure tank along the z axis, or turned around the y axis. */
   tank(at: Triple, width: number, length: number, yaw = 0): void {
     const { dark, trim } = this.palette;
-    const surface = this.pick(["foil", "paint", "ribbed", "tiles"] as const);
+    const surface = this.pick(["smooth", "smooth", "foil", "ribbed"] as const);
     const color = surface === "foil" ? "#d9a441" : this.color();
     const [body, cap] = [length * 0.7, length * 0.15];
     const place = (z: number): Triple => [at[0] + Math.sin(yaw) * z, at[1], at[2] + Math.cos(yaw) * z];
@@ -286,7 +296,7 @@ export class StationKit {
     this.add([width, width, body], at, color, surface, { sides: 10, rotate, windows: this.chance(0.5) });
     for (const end of [0, 1]) {
       const options = { sides: 10, rotate: [0, yaw + end * Math.PI, 0], taper: [0.45, 0.45] } as const;
-      this.add([width, width, cap], place(((end ? -1 : 1) * (body + cap)) / 2), dark, "plates", options);
+      this.add([width, width, cap], place(((end ? -1 : 1) * (body + cap)) / 2), dark, "smooth", options);
       const band = place((end ? -0.3 : 0.3) * body);
       this.add([width * 1.06, width * 1.06, body * 0.07], band, trim, "machinery", { sides: 10, rotate });
     }
@@ -315,7 +325,7 @@ export class StationKit {
     const { dark, hull } = this.palette;
     this.add([width * 0.14, width * 0.14, width * 0.6], place(width * 0.3), dark, "lattice", { rotate, grain: 0.3 });
     const bowl = { sides: 12, taper: [3.2, 3.2], rotate } as const;
-    this.add([width * 0.3, width * 0.3, width * 0.22], place(width * 0.7), hull, "paint", bowl);
+    this.add([width * 0.3, width * 0.3, width * 0.22], place(width * 0.7), hull, "smooth", bowl);
     this.add([width * 0.04, width * 0.04, width * 0.4], place(width * 0.95), dark, "plates", { rotate });
   }
 
@@ -413,8 +423,8 @@ export function buildHub(kit: StationKit, wall: number): Hub {
     kit.add([hw * 2, hh - eh, wall], [0, side * (eh + (hh - eh) / 2), front + wall / 2], dark, "plates");
     kit.add([hw - ew, eh * 2, wall], [side * (ew + (hw - ew) / 2), 0, front + wall / 2], dark, "plates");
     // The tunnel, with a frame around its mouth.
-    kit.add([(ew + neck) * 2, neck, length], [0, side * (eh + neck / 2), front + length / 2], hull, "ribbed");
-    kit.add([neck, eh * 2, length], [side * (ew + neck / 2), 0, front + length / 2], hull, "plates", { windows: true });
+    kit.add([(ew + neck) * 2, neck, length], [0, side * (eh + neck / 2), front + length / 2], hull, "panels");
+    kit.add([neck, eh * 2, length], [side * (ew + neck / 2), 0, front + length / 2], hull, "smooth", { windows: true });
     const frame = mouth + neck * 0.4;
     kit.add([ew * 2 + neck * 1.6, neck * 0.5, neck], [0, side * (eh + neck * 0.25), frame], "#ffffff", "hazard", {
       grain: wall / 180,
@@ -425,7 +435,7 @@ export function buildHub(kit: StationKit, wall: number): Hub {
     for (let z = front + 30; z < mouth; z += wall * 0.7) kit.light([3, eh * 1.6, 5], [side * (ew - 1), 0, z], glow);
     // Buttresses beside the tunnel.
     const buttress = [(hub.x - ew) * 0.5, eh * 1.5, length * 0.8] as const;
-    kit.add(buttress, [side * (ew + neck + buttress[0] / 2), 0, front + wall + buttress[2] / 2], dark, "tiles", {
+    kit.add(buttress, [side * (ew + neck + buttress[0] / 2), 0, front + wall + buttress[2] / 2], dark, "panels", {
       taper: [0.35, 0.6],
     });
     // Beacons that mark the way.
@@ -434,7 +444,7 @@ export function buildHub(kit: StationKit, wall: number): Hub {
     }
   }
 
-  const outside = { cell: wall * 3.2, depth: [wall * 0.08, wall * 0.45] as const, windows: 0.55 };
+  const outside = { cell: wall * 3.2, depth: [wall * 0.08, wall * 0.45] as const, windows: 0.45 };
   const surfaces = ["plates", "plates", "paint", "ribbed", "tiles", "machinery"] as const;
   const width = [-hub.x, hub.x] as const;
   const lengthwise = [hub.back, hub.front] as const;
@@ -463,7 +473,7 @@ function furnishHall(kit: StationKit, room: Box, berths: readonly Berth[]): void
   const { halfWidth: ew, halfHeight: eh } = kit.layout.entry!;
 
   // Different walls, floor and ceiling.
-  const inside = { cell: large ? 260 : 130, depth: [2, large ? 16 : 9] as const };
+  const inside = { cell: large ? 320 : 170, depth: [2, large ? 16 : 9] as const };
   const walls = ["plates", "ribbed", "machinery", "paint", "glass"] as const;
   const width = [-hw, hw] as const;
   const height = [-hh, hh] as const;
@@ -472,11 +482,11 @@ function furnishHall(kit: StationKit, room: Box, berths: readonly Berth[]): void
   kit.clad({ ...floor, axis: "y", sign: 1, at: -hh, u: width, v: lengthwise });
   const ceiling = ["lattice", "machinery", "ribbed"] as const;
   kit.clad({ ...inside, axis: "y", sign: -1, at: hh, u: width, v: lengthwise, surfaces: ceiling });
-  kit.clad({ ...inside, axis: "z", sign: 1, at: back, u: width, v: height, surfaces: walls, windows: 0.5 });
+  kit.clad({ ...inside, axis: "z", sign: 1, at: back, u: width, v: height, surfaces: walls, windows: 0.3 });
   for (const sign of [-1, 1] as const) {
-    kit.clad({ ...inside, axis: "x", sign, at: -sign * hw, u: lengthwise, v: height, surfaces: walls, windows: 0.45 });
+    kit.clad({ ...inside, axis: "x", sign, at: -sign * hw, u: lengthwise, v: height, surfaces: walls, windows: 0.25 });
     const beside = sign > 0 ? ([ew, hw] as const) : ([-hw, -ew] as const);
-    kit.clad({ ...inside, axis: "z", sign: -1, at: front, u: beside, v: height, surfaces: walls, windows: 0.3 });
+    kit.clad({ ...inside, axis: "z", sign: -1, at: front, u: beside, v: height, surfaces: walls, windows: 0.2 });
     const above = sign > 0 ? ([eh, hh] as const) : ([-hh, -eh] as const);
     kit.clad({ ...inside, axis: "z", sign: -1, at: front, u: [-ew, ew], v: above, surfaces: ["plates", "machinery"] });
   }
@@ -487,7 +497,7 @@ function furnishHall(kit: StationKit, room: Box, berths: readonly Berth[]): void
   for (let z = back + step / 2; z < front; z += step) {
     kit.add([hw * 2, rib, rib], [0, hh - rib / 2, z], dark, "lattice", { grain: 0.3 });
     for (const side of [-1, 1]) {
-      kit.add([rib, hh * 2, rib], [side * (hw - rib / 2), 0, z], kit.chance(0.3) ? trim : dark, "plates");
+      kit.add([rib, hh * 2, rib], [side * (hw - rib / 2), 0, z], kit.chance(0.3) ? trim : dark, "smooth");
       kit.light([1.5, hh * 0.8, rib * 0.3], [side * (hw - rib - 0.5), hh * 0.3, z], glow);
     }
   }
@@ -550,7 +560,7 @@ function furnishHall(kit: StationKit, room: Box, berths: readonly Berth[]): void
   }
 
   // Cargo that waits on the floor.
-  for (let i = 0; i < (large ? 130 : 34); i++) {
+  for (let i = 0; i < (large ? 90 : 24); i++) {
     const scale = kit.between(9, large ? 26 : 13);
     kit.crates([kit.between(-0.92, 0.92) * hw, -hh + 3, kit.between(back + 40, front - 40)], scale);
   }

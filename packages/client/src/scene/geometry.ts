@@ -88,7 +88,7 @@ export function buildBlocks(blocks: readonly Block[], tile: number): Model {
     const offset = new Vector3(...at);
     const [back, front] = outlineOf(block);
     const sides = back.length;
-    const shade = new Color(color).multiplyScalar(0.88 + 0.24 * fraction(index * 0.7549));
+    const shade = new Color(color).multiplyScalar(0.95 + 0.1 * fraction(index * 0.7549));
     const shift = [fraction(index * 0.618), fraction(index * 0.383)] as const;
     // Floors are horizontal, also in towers.
     const upright = Math.abs(new Vector3(0, 0, 1).applyQuaternion(rotation).y) > 0.7;
