@@ -81,7 +81,12 @@ built. Machines cost credits, which are paid back when they are removed.
 | Assembler | 3 × 3 | Frames, motors and circuits, and drive cores, processors and reactor cores from those |
 | Shipyard | 4 × 4 | Ship modules |
 
-Drag a part to move it; with a finger, tap it first. To select several parts, drag from a free square or use **Select
+Machines take items along their whole back and put their product out along their whole front, one belt per square. When
+a belt brings a machine something new, the machine chooses a recipe that uses it, unless its own already uses as much of
+what arrives.
+
+Drag a part to move it; with a finger, tap it first. Clicking a part while another one is about to be placed selects it,
+but ports, splitters and crossings replace a belt. To select several parts, drag from a free square or use **Select
 area**. They can be moved, turned, copied and removed together, and `Shift` adds to the selection. Copies can be pasted
 into other factories. **Blueprints** saves a selection or a whole factory to the pilot's account, up to 50.
 
@@ -96,6 +101,7 @@ On a keyboard, the buttons show their keys. All but `Esc` can be changed under *
 | `Ctrl`+`C`, `Ctrl`+`V` | Copy the selection and place it, place it again |
 | `Ctrl`+`Z`, `Ctrl`+`Y` | Undo, redo |
 | `Delete` | Remove the selected parts |
+| Right click | Remove the part under the mouse, or all that it is dragged over |
 | `B`, `P`, `C` | Build, open the blueprints, open the recipes |
 | `Esc` | Cancel, clear the selection, then close the factory |
 

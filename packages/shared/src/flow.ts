@@ -5,13 +5,14 @@ import {
   FLOOR_HEIGHT,
   FLOOR_WIDTH,
   isMachine,
-  outletOf,
+  type Layout,
   type Part,
   squareId,
+  squaresBeside,
   STEPS,
   turned,
 } from "./factory";
-import { type Cargo, inputsOf, ITEM_IDS, type ItemId, ITEMS } from "./items";
+import { type Cargo, inputsOf, ITEM_IDS, type ItemId, ITEMS, productsOf } from "./items";
 
 // Factories are not simulated item by item. Their belts and machines form a network with steady rates, which only
 // change when the storage runs out of something. All rates are in units per minute.
@@ -31,6 +32,8 @@ export interface FactoryFlow {
   parts: Cargo[];
   /** By index in the layout. Conveyors and machines without a recipe are missing. */
   machines: Map<number, MachineState>;
+  /** What gets to each part of the layout, even if it only waits there because nothing takes it. */
+  arrivals: ReadonlySet<ItemId>[];
 }
 
 export interface StationFlow {
@@ -74,10 +77,14 @@ interface MachineNode {
   /** Units per minute at full speed. */
   output: number;
   inputs: { item: ItemId; rate: number; lanes: Lane[] }[];
-  out: Lane | null;
+  outs: Lane[];
 }
 
-type Target = { conveyor: Conveyor } | { machine: MachineNode };
+type Target =
+  | { conveyor: Conveyor }
+  | { machine: MachineNode }
+  /** A machine without a recipe, by its index. */
+  | { idle: number };
 
 /** The storage of one item. */
 interface Depot {
@@ -169,13 +176,13 @@ function negotiateConveyor({ channels }: Conveyor): void {
   });
 }
 
-function negotiateMachine({ inputs, output, out }: MachineNode): void {
-  const demand = out ? Math.min(1, out.want / output) : 0;
+function negotiateMachine({ inputs, output, outs }: MachineNode): void {
+  const demand = Math.min(1, sumOf(outs, "want") / output);
   const supplies = inputs.map(({ rate, lanes }) => Math.min(1, sumOf(lanes, "offer") / rate));
   inputs.forEach(({ rate, lanes }, i) => {
     askFrom(lanes, rate * Math.min(demand, ...supplies.filter((_, other) => other !== i)));
   });
-  if (out) out.offer = output * Math.min(...supplies);
+  offerTo(outs, output * Math.min(...supplies));
 }
 
 function offerTo(outs: readonly Lane[], supply: number): void {
@@ -235,7 +242,11 @@ function distribute(total: number, lanes: readonly Lane[]): void {
 function run(network: Network, factories: readonly Factory[], empty: ReadonlySet<ItemId>): StationFlow {
   const result: StationFlow = {
     net: {},
-    factories: factories.map(({ layout }) => ({ parts: layout.map(() => ({})), machines: new Map() })),
+    factories: factories.map(({ layout }) => ({
+      parts: layout.map(() => ({})),
+      machines: new Map(),
+      arrivals: arrivalsOf(layout, empty),
+    })),
   };
   const carry = (item: ItemId, stored: boolean) => {
     for (const { channels, factory, index } of network.conveyors) {
@@ -264,15 +275,15 @@ function run(network: Network, factories: readonly Factory[], empty: ReadonlySet
   return result;
 }
 
-function runMachine({ factory, index, inputs, output, out }: MachineNode, result: StationFlow): void {
+function runMachine({ factory, index, inputs, output, outs }: MachineNode, result: StationFlow): void {
   const activity = Math.min(1, ...inputs.map(({ rate, lanes }) => sumOf(lanes, "flow") / rate));
-  if (out) out.flow = output * activity;
+  distribute(output * activity, outs);
 
   let limit: MachineState["limit"] = null;
   if (activity < 1 - 1e-6) {
     // What it takes depends on everything else, so look at what it could get.
     limit = "output";
-    let lowest = (out ? Math.min(1, out.want / output) : 0) - 1e-6;
+    let lowest = Math.min(1, sumOf(outs, "want") / output) - 1e-6;
     for (const { item, rate, lanes } of inputs) {
       const supply = sumOf(lanes, "offer") / rate;
       if (supply < lowest) [lowest, limit] = [supply, item];
@@ -283,12 +294,12 @@ function runMachine({ factory, index, inputs, output, out }: MachineNode, result
 
 function connect(factories: readonly Factory[]): Network {
   const network: Network = { conveyors: [], machines: [], depots: new Map(), lanes: [] };
-  const outlets = new Map<MachineNode, Target | null>();
+  const outlets = new Map<MachineNode, readonly Target[]>();
   factories.forEach(({ layout }, factory) => {
     const floor = new Floor(layout, factory);
     network.conveyors.push(...floor.finished.reverse());
     network.machines.push(...floor.machines);
-    for (const machine of floor.machines) outlets.set(machine, floor.outlets.get(machine) ?? null);
+    for (const machine of floor.machines) outlets.set(machine, floor.outlets.get(machine) ?? []);
   });
   network.machines.sort((a, b) => ITEMS[a.item].tier - ITEMS[b.item].tier);
 
@@ -309,6 +320,7 @@ function connect(factories: readonly Factory[]): Network {
 
   /** Lets an item go to a target, and from there to wherever it can. Null if nothing there takes it. */
   const send = (item: ItemId, stored: boolean, target: Target): Lane | null => {
+    if ("idle" in target) return null;
     if ("machine" in target) {
       const input = target.machine.inputs.find((candidate) => candidate.item === item);
       if (!input) return null;
@@ -344,8 +356,10 @@ function connect(factories: readonly Factory[]): Network {
     if (lane) depotOf(item).outs.push(lane);
   }
   for (const machine of network.machines) {
-    const target = outlets.get(machine);
-    if (target) machine.out = send(machine.item, false, target);
+    for (const target of outlets.get(machine) ?? []) {
+      const out = send(machine.item, false, target);
+      if (out) machine.outs.push(out);
+    }
   }
   for (const conveyor of network.conveyors) {
     conveyor.channels = conveyor.channels.filter(({ outs }) => outs.length > 0);
@@ -353,10 +367,76 @@ function connect(factories: readonly Factory[]): Network {
   return network;
 }
 
+/** What gets to each part of a layout. Machines pass on their product once they get everything that it needs. */
+function arrivalsOf(layout: Layout, empty: ReadonlySet<ItemId> = new Set()): Set<ItemId>[] {
+  const floor = new Floor(layout, 0);
+  const arrivals = layout.map(() => new Set<ItemId>());
+  // Both belts of a crossing are the same part.
+  const passed = new Map<Conveyor, Set<ItemId>>();
+  const send = (item: ItemId, target: Target) => {
+    if ("conveyor" in target) {
+      const { conveyor } = target;
+      const items = passed.get(conveyor) ?? new Set();
+      if (items.has(item)) return;
+      passed.set(conveyor, items.add(item));
+      arrivals[conveyor.index]!.add(item);
+      for (const next of conveyor.targets) send(item, next);
+      return;
+    }
+    const arrived = arrivals["idle" in target ? target.idle : target.machine.index]!;
+    if (arrived.has(item)) return;
+    arrived.add(item);
+    if ("idle" in target || !target.machine.inputs.every((input) => arrived.has(input.item))) return;
+    for (const next of floor.outlets.get(target.machine) ?? []) send(target.machine.item, next);
+  };
+  for (const conveyor of floor.finished) {
+    const { kind, item } = conveyor.part;
+    if (kind === "import" && item && !empty.has(item)) send(item, { conveyor });
+  }
+  return arrivals;
+}
+
+/**
+ * Lets machines make something from what newly gets to them, compared to the layout before a change. A recipe that was
+ * already set stays unless another one uses more of what is there. Returns the same layout if nothing changes.
+ */
+export function chooseRecipes(layout: Layout, before: Layout): Layout {
+  const keyOf = ({ kind, x, y }: Part) => `${kind}:${x}:${y}`;
+  const arrivedBefore = arrivalsOf(before);
+  const known = new Map(before.map((part, i) => [keyOf(part), arrivedBefore[i]!]));
+  let current = layout;
+  // Each recipe can bring something new to the next machine.
+  for (let round = 0; round <= layout.length; round++) {
+    const arrivals = arrivalsOf(current);
+    const next = current.map((part, i) => {
+      if (!isMachine(part.kind)) return part;
+      const arrived = arrivals[i]!;
+      const usedBy = (id: ItemId | null) => {
+        const recipe = id && ITEMS[id].recipe;
+        const inputs = recipe ? inputsOf(recipe).map(([item]) => item) : [];
+        return { inputs, count: inputs.filter((item) => arrived.has(item)).length };
+      };
+      const own = usedBy(part.item);
+      const seen = known.get(keyOf(part));
+      if ([...arrived].every((item) => seen?.has(item) || own.inputs.includes(item))) return part;
+      let best = { item: part.item, ...own };
+      for (const item of productsOf(part.kind)) {
+        const { inputs, count } = usedBy(item);
+        const lacksLess = count === best.count && best.item !== part.item && inputs.length < best.inputs.length;
+        if (count > best.count || lacksLess) best = { item, inputs, count };
+      }
+      return best.item === part.item ? part : { ...part, item: best.item };
+    });
+    if (next.every((part, i) => part === current[i])) break;
+    current = next;
+  }
+  return current;
+}
+
 /** Finds out which part of a factory leads to which. */
 class Floor {
   readonly machines: MachineNode[] = [];
-  readonly outlets = new Map<MachineNode, Target | null>();
+  readonly outlets = new Map<MachineNode, readonly Target[]>();
   /** Every conveyor comes before those that lead to it. */
   readonly finished: Conveyor[] = [];
   private readonly indexBySquare = new Map<number, number>();
@@ -378,11 +458,15 @@ class Floor {
     });
     for (const machine of this.machines) {
       const { part } = machine;
-      this.outlets.set(machine, this.targetAt(outletOf(part), part.direction));
+      const targets = squaresBeside(part, part.direction).map((square) => this.targetAt(square, part.direction));
+      this.outlets.set(
+        machine,
+        targets.filter((target) => target !== null),
+      );
     }
   }
 
-  private nodeOf(index: number, heading: Direction): Target | null {
+  private nodeOf(index: number, heading: Direction): Target {
     const part = this.layout[index]!;
     const key = part.kind === "crossing" ? `${index}:${heading}` : `${index}`;
     const known = this.nodes.get(key);
@@ -395,7 +479,7 @@ class Floor {
       return node;
     }
     const recipe = part.item && ITEMS[part.item].recipe;
-    if (!recipe) return null;
+    if (!recipe) return { idle: index };
     const perMinute = 60 / recipe.seconds;
     const machine: MachineNode = {
       part,
@@ -404,7 +488,7 @@ class Floor {
       item: part.item!,
       output: recipe.output * perMinute,
       inputs: inputsOf(recipe).map(([item, units]) => ({ item, rate: units * perMinute, lanes: [] })),
-      out: null,
+      outs: [],
     };
     const node = { machine };
     this.nodes.set(key, node);
@@ -437,6 +521,8 @@ class Floor {
     if (kind === "import") return null;
     // Nothing enters a belt or a splitter against its direction.
     if ((kind === "belt" || kind === "splitter") && direction === turned(heading, 2)) return null;
+    // Machines take what comes from behind.
+    if (isMachine(kind) && direction !== heading) return null;
     return this.nodeOf(index, heading);
   }
 }

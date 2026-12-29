@@ -3,9 +3,7 @@ import {
   FLOOR_HEIGHT,
   FLOOR_WIDTH,
   floorSquaresOf,
-  isMachine,
   type Layout,
-  outletOf,
   type Part,
   type Square,
   squareId,
@@ -46,8 +44,5 @@ function isFed(grid: FloorGrid, square: Square, direction: Direction): boolean {
   if (!part) return false;
   if (part.kind === "crossing") return isFed(grid, from, direction);
   if (part.kind === "splitter") return part.direction !== turned(direction, 2);
-  if (part.kind === "export" || part.direction !== direction) return false;
-  if (!isMachine(part.kind)) return true;
-  const outlet = outletOf(part);
-  return outlet.x === square.x && outlet.y === square.y;
+  return part.kind !== "export" && part.direction === direction;
 }

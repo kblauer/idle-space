@@ -300,7 +300,8 @@ it("buys, designs and supplies a factory, which works while the pilot is offline
 
 it("credits what factories made while the pilot was away", async () => {
   const layout: Part[] = [
-    { kind: "import", x: 0, y: 1, direction: 0, item: "ferrite" },
+    { kind: "import", x: 0, y: 3, direction: 0, item: "ferrite" },
+    { kind: "belt", x: 1, y: 3, direction: 3, item: null },
     { kind: "smelter", x: 1, y: 1, direction: 3, item: "steel" },
     { kind: "export", x: 1, y: 0, direction: 0, item: null },
   ];

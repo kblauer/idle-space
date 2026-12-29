@@ -29,6 +29,7 @@ const FACTORY = {
   rotate: "Rotate",
   rotateBack: "Rotate back",
   remove: "Remove selected parts",
+  removeHovered: "Remove part under the mouse",
   copy: "Copy selected parts",
   paste: "Paste",
   undo: "Undo",
@@ -58,6 +59,8 @@ export interface Binding {
   /** What is printed on it. Depends on the keyboard layout. */
   label: string;
 }
+/** Takes the place of a key. Only `removeHovered` can have it, because it needs to know where the mouse is. */
+export const RIGHT_CLICK: Binding = { code: "MouseRight", label: "Right click" };
 /** A main and an alternative key. */
 type Slots = readonly [Binding | null, Binding | null];
 export type Bindings = Record<Action, Slots>;
@@ -100,6 +103,7 @@ const DEFAULTS: Bindings = {
     { code: "Delete", label: "Delete" },
     { code: "Backspace", label: "Backspace" },
   ],
+  removeHovered: [RIGHT_CLICK, null],
   copy: [chord("Ctrl+", "C"), null],
   paste: [chord("Ctrl+", "V"), null],
   undo: [chord("Ctrl+", "Z"), null],
@@ -120,6 +124,10 @@ const actionOf = <A extends Action>(actions: readonly A[], code: string): A | un
 
 export function actionOfKey(code: string): FlightAction | undefined {
   return actionOf(SECTIONS.flight.actions, code);
+}
+
+export function isRightClickBound(): boolean {
+  return actionOf(SECTIONS.factory.actions, RIGHT_CLICK.code) !== undefined;
 }
 
 export function factoryActionOf(event: KeyboardEvent): FactoryAction | undefined {

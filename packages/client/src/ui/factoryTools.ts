@@ -16,6 +16,13 @@ export type Tool = PartKind | "select" | "area" | "erase" | "stamp";
 
 export const PART_KINDS: readonly PartKind[] = [...CONVEYOR_IDS, ...MACHINE_IDS];
 
+/**
+ * Whether a click with a tool chooses what is already there, instead of placing something. Ports, splitters and
+ * crossings can take the place of a belt.
+ */
+export const choosesPart = (tool: PartKind, there: PartKind): boolean =>
+  there !== "belt" || tool === "belt" || isMachine(tool);
+
 /** Whether a tool places single parts. */
 export const isPartTool = (tool: Tool): tool is PartKind => (PART_KINDS as readonly Tool[]).includes(tool);
 
@@ -38,10 +45,10 @@ export const HINTS: Readonly<Record<Tool, string>> = {
   crossing: "Lets two belts cross.",
   import: "Takes an item from the station storage. Place it at the edge of the floor.",
   export: "Puts everything that arrives into the station storage. Place it at the edge of the floor.",
-  smelter: "Turns minerals into metals and silicon. Belts can lead into it from any side.",
-  press: "Shapes one material into parts. Belts can lead into it from any side.",
-  assembler: "Joins two or three materials. Belts can lead into it from any side.",
-  shipyard: "Builds modules for your ship. Belts can lead into it from any side.",
+  smelter: "Turns minerals into metals and silicon. Belts lead into its back and out of its front.",
+  press: "Shapes one material into parts. Belts lead into its back and out of its front.",
+  assembler: "Joins two or three materials. Belts lead into its back and out of its front.",
+  shipyard: "Builds modules for your ship. Belts lead into its back and out of its front.",
 };
 
 const imports: readonly ItemId[] = ITEM_IDS.filter((id) => ITEMS[id].recipe?.machine !== "shipyard");

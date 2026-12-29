@@ -1,4 +1,5 @@
 import {
+  chooseRecipes,
   type Direction,
   type FactoryFlow,
   findPlace,
@@ -19,9 +20,9 @@ import {
 import { type ReactNode, useEffect, useEffectEvent, useRef, useState } from "react";
 import { orders } from "../net/connection";
 import { useGame } from "../net/store";
-import { ACTIONS, type FactoryAction, factoryActionOf, useBindings } from "./bindings";
+import { ACTIONS, type FactoryAction, factoryActionOf, isRightClickBound, useBindings } from "./bindings";
 import { BlueprintsWindow } from "./BlueprintsWindow";
-import { FactoryBoard } from "./FactoryBoard";
+import { FactoryBoard, type Press } from "./FactoryBoard";
 import {
   atCorner,
   type Box,
@@ -53,7 +54,7 @@ import {
 } from "./factoryEdit";
 import { Inspector, Production, SelectionPanel } from "./FactoryPanels";
 import { PartIcon } from "./FactoryParts";
-import { HINTS, isPartTool, itemsFor, nameOf, PART_KINDS, type Tool } from "./factoryTools";
+import { choosesPart, HINTS, isPartTool, itemsFor, nameOf, PART_KINDS, type Tool } from "./factoryTools";
 import { formatCredits } from "./format";
 import { RecipesWindow } from "./RecipesWindow";
 import { useUi } from "./state";
@@ -65,8 +66,9 @@ interface Stroke {
   at: Square;
   previous: Direction | null;
   moved: boolean;
-  /** Whether it has changed the layout. All its changes are undone together. */
-  changed: boolean;
+  /** The layout before its first change. All its changes are undone together. */
+  before: Layout | null;
+  erases: boolean;
   /** Whether it selects an area. */
   area: boolean;
   /** Whether it adds to what is selected. */
@@ -127,8 +129,12 @@ export function FactoryView({ stationId, index, docked, now, online }: FactoryVi
     const before = current();
     if (next === before) return;
     const line = stroke.current;
-    setDraft(factory, next, line?.changed ? undefined : before);
-    if (line) line.changed = true;
+    // During a stroke, belts can lead into machines that they only pass.
+    if (!line) setDraft(factory, chooseRecipes(next, before), before);
+    else {
+      setDraft(factory, next, line.before ? undefined : before);
+      line.before ??= before;
+    }
   };
 
   const planned = changed ? withDraft(factories, index, layout) : factories;
@@ -149,8 +155,11 @@ export function FactoryView({ stationId, index, docked, now, online }: FactoryVi
   };
 
   let target: Layout = NO_PARTS;
+  const hovered = hover && partAt(shown, hover);
   if (dragged) target = dragged.parts;
-  else if (hover && editable && isPartTool(tool)) target = [newPart(tool, hover)];
+  else if (hover && editable && isPartTool(tool)) {
+    if (!hovered || !choosesPart(tool, hovered.kind)) target = [newPart(tool, hover)];
+  }
   else if (hover && editable && tool === "stamp") target = stamped(hover);
   const others = dragged ? removeParts(shown, dragged.from) : shown;
   const ghost = target.length > 0 ? { parts: target, possible: placeParts(others, target) !== null } : null;
@@ -161,16 +170,23 @@ export function FactoryView({ stationId, index, docked, now, online }: FactoryVi
     setDragged(grip);
   };
   const endStroke = () => {
+    const before = stroke.current?.before;
     stroke.current = null;
+    if (before) {
+      const next = chooseRecipes(current(), before);
+      if (next !== current()) setDraft(factory, next);
+    }
     setDragged(null);
     setArea(null);
   };
 
-  const onStart = (square: Square, { touch, add }: { touch: boolean; add: boolean }) => {
+  const onStart = (square: Square, { touch, add, right }: Press) => {
+    if (right && !(editable && isRightClickBound())) return;
+    const erases = editable && (right || tool === "erase");
     const part = partAt(current(), square);
     const chosen = selected.some((other) => other === part);
     // A finger may be about to scroll instead.
-    const held = part && editable && tool === "select" && !add && (chosen || !touch);
+    const held = part && editable && !erases && tool === "select" && !add && (chosen || !touch);
     const from = !held ? NO_PARTS : chosen ? selected : [part];
     const corner = held ? boxAround(from) : square;
     stroke.current = {
@@ -178,12 +194,13 @@ export function FactoryView({ stationId, index, docked, now, online }: FactoryVi
       at: square,
       previous: null,
       moved: false,
-      changed: false,
-      area: tool === "area" || (tool === "select" && !touch && !held),
+      before: null,
+      erases,
+      area: !erases && (tool === "area" || (tool === "select" && !touch && !held)),
       add,
       grip: held ? { from, parts: from, offset: { x: square.x - corner.x, y: square.y - corner.y } } : null,
     };
-    if (editable && tool === "erase") change(removeAt(current(), square));
+    if (erases) change(removeAt(current(), square));
   };
   const onMove = (square: Square, pressed: boolean) => {
     if (hover?.x !== square.x || hover.y !== square.y) setHover(square);
@@ -197,9 +214,9 @@ export function FactoryView({ stationId, index, docked, now, online }: FactoryVi
       line.at = square;
       const { parts, offset } = line.grip;
       drag(line, { ...line.grip, parts: movedParts(parts, { x: square.x - offset.x, y: square.y - offset.y }) });
-    } else if (editable && (tool === "belt" || tool === "erase")) {
+    } else if (line.erases || (editable && tool === "belt")) {
       for (const next of squaresBetween(line.at, square)) {
-        if (tool === "erase") change(removeAt(current(), next));
+        if (line.erases) change(removeAt(current(), next));
         else {
           if (!partAt(current(), line.at)) change([...current(), partAround("belt", line.at, 0, null)]);
           change(leadBelt(current(), line.at, next, line.previous));
@@ -213,7 +230,7 @@ export function FactoryView({ stationId, index, docked, now, online }: FactoryVi
   const onEnd = (square: Square | null) => {
     const line = stroke.current;
     endStroke();
-    if (!square || !line) return;
+    if (!square || !line || line.erases) return;
     if (line.area && (line.moved || tool === "area")) {
       const found = partsIn(current(), boxBetween(line.start, square));
       setSelection(line.add ? [...selected, ...found] : found);
@@ -234,6 +251,12 @@ export function FactoryView({ stationId, index, docked, now, online }: FactoryVi
       const next = placeParts(current(), stamped(square));
       if (next) change(next);
     } else if (isPartTool(tool) && !line.moved) {
+      const there = partAt(current(), square);
+      if (there && choosesPart(tool, there.kind)) {
+        setSelection([there]);
+        setTool("select");
+        return;
+      }
       const part = newPart(tool, square);
       const next = placePart(current(), part);
       if (!next) return;
@@ -288,6 +311,9 @@ export function FactoryView({ stationId, index, docked, now, online }: FactoryVi
     change(removeParts(current(), selected));
     setSelection([]);
   };
+  const removeHovered = () => {
+    if (!dragged && hover) change(removeAt(current(), hover));
+  };
   /** Continues with a part like the one under the mouse. */
   const pick = () => {
     const part = hover && partAt(shown, hover);
@@ -320,6 +346,8 @@ export function FactoryView({ stationId, index, docked, now, online }: FactoryVi
         return rotate(-1);
       case "remove":
         return remove();
+      case "removeHovered":
+        return removeHovered();
       case "pick":
         return pick();
       case "undo":
@@ -455,7 +483,7 @@ export function FactoryView({ stationId, index, docked, now, online }: FactoryVi
               {editable && (
                 <p className="muted key-hints">
                   Drag over free squares to select several parts, and copy them with <Key action="copy" />.{" "}
-                  <Key action="pick" /> picks the part under the mouse, <Key action="rotateBack" /> rotates back,{" "}
+                  <Key action="pick" /> picks the part under the mouse, <Key action="removeHovered" /> removes it, <Key action="rotateBack" /> rotates back,{" "}
                   <kbd className="key">Esc</kbd> cancels.
                 </p>
               )}
@@ -498,7 +526,7 @@ export function FactoryView({ stationId, index, docked, now, online }: FactoryVi
 }
 
 const NO_PARTS: Layout = [];
-const NO_FLOW: FactoryFlow = { parts: [], machines: new Map() };
+const NO_FLOW: FactoryFlow = { parts: [], machines: new Map(), arrivals: [] };
 
 /** The key for an action. Hidden without a mouse, where there is usually no keyboard either. */
 function Key({ action }: { action: FactoryAction }) {

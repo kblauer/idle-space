@@ -11,7 +11,15 @@ import {
 import { memo, type PointerEvent, useEffect, useRef } from "react";
 import { gridOf, trackOf } from "./beltShape";
 import { type Box, covers } from "./factoryEdit";
-import { MovingItem, PartCover, PartTrack } from "./FactoryParts";
+import { BeltItems, PartCover, PartTrack } from "./FactoryParts";
+
+export interface Press {
+  touch: boolean;
+  /** Whether the shift key is held. */
+  add: boolean;
+  /** Whether it is the right button of the mouse. */
+  right: boolean;
+}
 
 interface FactoryBoardProps {
   layout: Layout;
@@ -29,8 +37,7 @@ interface FactoryBoardProps {
   drawing: boolean;
   /** Whether selected parts can be dragged. Fingers scroll everywhere else. */
   movable: boolean;
-  /** `add` is whether the shift key is held. */
-  onStart(square: Square, how: { touch: boolean; add: boolean }): void;
+  onStart(square: Square, how: Press): void;
   onMove(square: Square, pressed: boolean): void;
   onEnd(square: Square | null): void;
   onLeave(): void;
@@ -67,10 +74,14 @@ export function FactoryBoard(props: FactoryBoardProps) {
       aria-label="Factory floor"
       data-testid="floor"
       onPointerDown={(event) => {
-        if (event.button !== 0) return;
+        if (event.button !== 0 && event.button !== 2) return;
         event.currentTarget.setPointerCapture(event.pointerId);
         pressed.current = true;
-        onStart(squareOf(event), { touch: event.pointerType === "touch", add: event.shiftKey });
+        onStart(squareOf(event), {
+          touch: event.pointerType === "touch",
+          add: event.shiftKey,
+          right: event.button === 2,
+        });
       }}
       onPointerMove={(event) => onMove(squareOf(event), pressed.current)}
       onPointerUp={(event) => {
@@ -83,6 +94,7 @@ export function FactoryBoard(props: FactoryBoardProps) {
         onEnd(null);
       }}
       onPointerLeave={onLeave}
+      onContextMenu={(event) => event.preventDefault()}
     >
       <defs>
         <pattern id="floor-grid" width="1" height="1" patternUnits="userSpaceOnUse">
@@ -123,24 +135,25 @@ function squareAt(floor: SVGSVGElement, { clientX, clientY }: { clientX: number;
 const Parts = memo(function Parts({ layout, flow }: { layout: Layout; flow: FactoryFlow }) {
   const grid = gridOf(layout);
   const parts = layout.map((part, i) => {
-    const items = Object.keys(flow.parts[i]!) as ItemId[];
-    return { part, items, key: keyOf(part), track: trackOf(grid, part), state: flow.machines.get(i) };
+    const moving = Object.keys(flow.parts[i]!) as ItemId[];
+    // What waits on a belt does not keep the rest from moving.
+    const items = [...new Set([...moving, ...flow.arrivals[i]!])];
+    return { part, items, running: moving.length > 0, key: keyOf(part), track: trackOf(grid, part), state: flow.machines.get(i) };
   });
   return (
     <>
-      {parts.map(({ part, items, key, track }) => (
-        <PartTrack key={key} part={part} track={track} running={items.length > 0} />
+      {parts.map(({ part, running, key, track }) => (
+        <PartTrack key={key} part={part} track={track} running={running} />
       ))}
       {/* Starts all animations together, so that items move on from one belt to the next. */}
-      <g key={layout.length + ":" + parts.filter(({ items }) => items.length > 0).length}>
-        {parts.map(({ part, items, key, track }) => {
+      <g key={layout.length + ":" + parts.filter(({ running }) => running).length}>
+        {parts.map(({ part, items, running, key, track }) => {
           if (items.length === 0 || (part.kind !== "belt" && part.kind !== "import")) return null;
-          // Neighbours show different items of a mixed belt.
-          return <MovingItem key={key} part={part} track={track} item={items[(part.x + part.y) % items.length]!} />;
+          return <BeltItems key={key} part={part} track={track} items={items} running={running} />;
         })}
       </g>
-      {parts.map(({ part, items, key, state }) => (
-        <PartCover key={key} part={part} running={items.length > 0} state={state} />
+      {parts.map(({ part, running, key, state }) => (
+        <PartCover key={key} part={part} running={running} state={state} />
       ))}
     </>
   );
