@@ -1,17 +1,15 @@
 import { type Rock, rockReach, rocksOf } from "./asteroids";
 import { BASE_DRIVE, type Drive } from "./fitting";
+import { berthAt, isFree, isInside, wayIn } from "./stationLayout";
 import {
-  BAY,
   findPlace,
   findSystem,
   fromStation,
-  GATE_DISTANCE,
   parkedHeading,
   parkingSpot,
   type Place,
   type StarSystem,
   type Station,
-  STATION_RADIUS,
   toStation,
 } from "./universe";
 import { add, distance, dot, length, normalize, scale, sub, type Vec3 } from "./vec";
@@ -35,7 +33,6 @@ const APPROACH_GAP = 150;
 const MINING_RANGE = 1_000;
 /** Distance to the surface at which the autopilot stops to mine. */
 const MINING_GAP = 200;
-const STATION_CLEARANCE = STATION_RADIUS * 1.05;
 
 /** Follows a fixed path. */
 export interface PathLeg {
@@ -121,6 +118,33 @@ export function hasArrived(flight: Flight, now: number): boolean {
 export function dockedAt(flight: Flight, now: number): Station | undefined {
   const place = findPlace(flight.destinationId);
   return place?.kind === "station" && hasArrived(flight, now) ? place : undefined;
+}
+
+/** Where a flight ends. */
+export function endOf(flight: Flight): Vec3 {
+  return sampleFlight(flight, Infinity).position;
+}
+
+/** The berths of ships that are docked at a station or on their way there. */
+function berthsTaken(station: Station, others: readonly Flight[]): Vec3[] {
+  return others.filter(({ destinationId }) => destinationId === station.id).map(endOf);
+}
+
+function spotAt(place: Place, shipId: string, others: readonly Flight[]): Vec3 {
+  return parkingSpot(place, shipId, place.kind === "station" ? berthsTaken(place, others) : []);
+}
+
+/**
+ * Finds another berth for a docked ship if somebody took its own while the pilot was away, or if the station was
+ * rebuilt. All other flights stay as they are.
+ */
+export function returnToBerth(flight: Flight, shipId: string, now: number, others: readonly Flight[]): Flight {
+  const station = dockedAt(flight, now);
+  if (!station) return flight;
+  const spot = endOf(flight);
+  const isTaken = berthsTaken(station, others).some((other) => distance(other, spot) < 1);
+  if (!isTaken && berthAt(station.layout, toStation(station, spot))) return flight;
+  return parkedAt(station, shipId, now, others);
 }
 
 /** True between the end of the spool-up and the arrival. Nothing can change a ship's course then. */
@@ -220,30 +244,34 @@ function ftlDurationMs(total: number): number {
 }
 
 /** A flight that is already over. */
-export function parkedAt(place: Place, shipId: string, now: number): Flight {
-  const spot = parkingSpot(place, shipId);
+export function parkedAt(place: Place, shipId: string, now: number, others: readonly Flight[] = []): Flight {
+  const spot = spotAt(place, shipId, others);
   return {
     destinationId: place.id,
     legs: [{ mode: "impulse", systemId: place.systemId, path: [spot], departAt: now, arriveAt: now }],
   };
 }
 
-/** Plans the trip to a place. Null when the order has no effect, as while a drive is engaged. */
+/**
+ * Plans the trip to a place. Null when the order has no effect, as while a drive is engaged. `others` are the flights
+ * of all other ships, which may have taken berths.
+ */
 export function planCourse(
   flight: Flight,
   shipId: string,
   place: Place,
   now: number,
   drive = BASE_DRIVE,
+  others: readonly Flight[] = [],
 ): Flight | null {
   if (flight.destinationId === place.id || isDriveEngaged(flight, now)) return null;
   const plan = new Planner(flight, now, drive);
   if (place.systemId !== plan.system.id) {
     // Warp drives only lock on to stars.
     if (place.kind !== "star") return null;
-    plan.warpTo(findSystem(place.systemId)!, parkingSpot(place, shipId));
+    plan.warpTo(findSystem(place.systemId)!, spotAt(place, shipId, others));
   } else {
-    plan.flyTo(parkingSpot(place, shipId), place.kind === "station" ? place : undefined);
+    plan.flyTo(spotAt(place, shipId, others), place.kind === "station" ? place : undefined);
   }
   return plan.finish(place.id);
 }
@@ -255,13 +283,14 @@ export function planApproach(
   target: Flight,
   now: number,
   drive = BASE_DRIVE,
+  others: readonly Flight[] = [],
 ): Flight | null {
   if (isDriveEngaged(flight, now) || isDriveEngaged(target, now)) return null;
   const other = sampleFlight(target, now);
   const plan = new Planner(flight, now, drive);
   if (plan.system.id !== other.systemId) return null;
   const station = stationAround(plan.system, other.position);
-  if (station) return planCourse(flight, shipId, station, now, drive);
+  if (station) return planCourse(flight, shipId, station, now, drive, others);
 
   const gap = sub(plan.position, other.position);
   if (length(gap) < 2 * APPROACH_GAP) return null;
@@ -384,7 +413,13 @@ class Planner {
 
   private nearbyPath(spot: Vec3, dock?: Station): Vec3[] {
     const around = stationAround(this.system, this.position);
-    if (dock && around === dock && isInBay(dock, this.position)) return dockingPath(dock, spot);
+    if (dock && around === dock) {
+      const here = toStation(dock, this.position);
+      const path = dockingPath(dock, spot);
+      // From inside, the way does not lead through the door again.
+      if (isInside(dock.layout.room, here)) return path.slice(-2);
+      if (isFree(dock.layout, here)) return path;
+    }
     const exit = around ? exitPath(around, this.position) : [];
     const outside = exit.at(-1) ?? this.position;
     const path = route(this.system, outside, dock ? gateOf(dock) : spot);
@@ -438,36 +473,34 @@ class Planner {
 }
 
 function gateOf(station: Station): Vec3 {
-  return fromStation(station, { x: 0, y: 0, z: GATE_DISTANCE });
+  return fromStation(station, { x: 0, y: 0, z: station.layout.gate });
 }
 
 /** The station whose structure a ship could touch at this position. */
 function stationAround(system: StarSystem, position: Vec3): Station | undefined {
   return system.places.find(
-    (place): place is Station => place.kind === "station" && distance(place.position, position) < STATION_CLEARANCE,
+    (place): place is Station => place.kind === "station" && distance(place.position, position) < clearanceOf(place),
   );
 }
 
-/** In the docking bay or in the free corridor in front of it. */
-function isInBay(station: Station, position: Vec3): boolean {
-  const { x, y, z } = toStation(station, position);
-  return Math.abs(x) <= BAY.halfWidth && Math.abs(y) <= BAY.halfHeight && z >= BAY.back;
+/** Whether a ship is in the hall or the tunnel of a station, with walls around it. */
+export function isIndoors(station: Station, position: Vec3): boolean {
+  const { layout } = station;
+  const here = toStation(station, position);
+  return !!layout.entry && here.z < layout.entry.front && isFree(layout, here);
 }
 
-/** From the corridor to a berth. Ships only leave the centre line close to their berth. */
+/** From the gate to a berth. */
 function dockingPath(station: Station, berth: Vec3): Vec3[] {
-  return [centreLine(station, berth), berth];
+  const way = wayIn(station.layout, toStation(station, berth)).map((point) => fromStation(station, point));
+  // Not rounded, because the ship is found by it later.
+  return [...way.slice(0, -1), berth];
 }
 
 function exitPath(station: Station, position: Vec3): Vec3[] {
-  if (isInBay(station, position)) return [centreLine(station, position), gateOf(station)];
-  return [add(station.position, scale(normalize(sub(position, station.position)), GATE_DISTANCE))];
-}
-
-/** The point on the way in where ships turn off to this position. */
-function centreLine(station: Station, position: Vec3): Vec3 {
-  const { z } = toStation(station, position);
-  return fromStation(station, { x: 0, y: 0, z: Math.min(z + 150, GATE_DISTANCE) });
+  const here = toStation(station, position);
+  if (isFree(station.layout, here)) return [...dockingPath(station, position).slice(0, -1).reverse(), gateOf(station)];
+  return [add(station.position, scale(normalize(sub(position, station.position)), station.layout.gate))];
 }
 
 /** On the side of the rock that faces the ship, unless another rock is there. */
@@ -492,7 +525,7 @@ function rocksNear(system: StarSystem, position: Vec3): readonly Rock[] {
 function clearanceOf(place: Place): number {
   switch (place.kind) {
     case "station":
-      return STATION_CLEARANCE;
+      return place.radius * 1.05;
     case "star":
       return place.radius * 2;
     case "planet":

@@ -65,7 +65,7 @@ function ShipMarker({ ship }: { ship: Ship }) {
       priority={1}
       position={() => {
         const { systemId, position } = sampleFlight(ship.flight, frame.now);
-        return systemId === frame.own.systemId ? position : null;
+        return systemId === frame.own.systemId && !frame.stowed.has(ship.id) ? position : null;
       }}
     />
   );

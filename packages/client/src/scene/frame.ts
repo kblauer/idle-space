@@ -1,10 +1,11 @@
 import {
-  BAY,
-  distance,
+  dockedAt,
+  endOf,
   findPlace,
   findSystem,
   type Flight,
   type FlightSample,
+  isIndoors,
   sampleFlight,
   type Station,
   type Vec3,
@@ -44,8 +45,10 @@ export interface Frame {
   ftl: number;
   warp: number;
   flash: number;
-  /** In a docking bay, with walls between the ship and everything else. */
+  /** In a station, with walls between the ship and everything else. */
   indoors: boolean;
+  /** Ids of docked ships that are not shown, because their berth belongs to the pilot or to another ship. */
+  stowed: ReadonlySet<string>;
 }
 
 /**
@@ -61,6 +64,7 @@ export const frame: Frame = {
   warp: 0,
   flash: 0,
   indoors: false,
+  stowed: new Set(),
 };
 
 /** The system to show. A store, because React renders its contents. */
@@ -81,9 +85,30 @@ export function updateFrame(): void {
     mode === "warpOut" ? Math.max(0, progress - 0.85) / 0.15 : mode === "warpIn" ? Math.max(0, 1 - progress / 0.18) : 0;
 
   frame.indoors = findSystem(systemId)!.places.some(
-    (place) => place.kind === "station" && distance(place.position, frame.own.position) < BAY.front,
+    (place) => place.kind === "station" && isIndoors(place, frame.own.position),
   );
+  frame.stowed = findStowed();
   if (useSystemId.getState() !== systemId) useSystemId.setState(systemId, true);
+}
+
+/** More ships can be docked at a station than it has berths. Pilots always see their own. */
+function findStowed(): Set<string> {
+  const { ships, playerId } = useGame.getState();
+  const stowed = new Set<string>();
+  const taken = new Set<string>();
+  const claim = (id: string, flight: Flight) => {
+    const { x, y, z } = endOf(flight);
+    const berth = `${flight.destinationId} ${Math.round(x)} ${Math.round(y)} ${Math.round(z)}`;
+    if (taken.has(berth)) stowed.add(id);
+    taken.add(berth);
+  };
+  // Also while it is on its way there.
+  const own = playerId && ships[playerId];
+  if (own && findPlace(own.flight.destinationId)?.kind === "station") claim(own.id, own.flight);
+  for (const { id, flight } of Object.values(ships)) {
+    if (id !== playerId && dockedAt(flight, frame.now)) claim(id, flight);
+  }
+  return stowed;
 }
 
 export function headingOf(sample: FlightSample): Vec3 {

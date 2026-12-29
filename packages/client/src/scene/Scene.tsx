@@ -1,4 +1,4 @@
-import { deployedMiners, findSystem, isEclipsed, normalize, scale, type StarSystem } from "@idle/shared";
+import { add, deployedMiners, findSystem, isEclipsed, isIndoors, normalize, scale, type StarSystem } from "@idle/shared";
 import { Canvas, useFrame } from "@react-three/fiber";
 import { useRef, useState } from "react";
 import { type DirectionalLight, MathUtils } from "three";
@@ -17,7 +17,7 @@ import { MinerMesh } from "./MinerMesh";
 import { MiningBeam } from "./MiningBeam";
 import { Dust, Sky } from "./Sky";
 import { StarMesh } from "./StarMesh";
-import { StationMesh } from "./StationMesh";
+import { StationLight, StationMesh } from "./StationMesh";
 
 export function Scene() {
   const system = findSystem(useSystemId())!;
@@ -41,6 +41,7 @@ export function Scene() {
       <Sky systemId={system.id} tint={system.star.color} />
       <Dust />
       <Sunlight system={system} />
+      <StationLight system={system} />
       <Places system={system} />
       {Object.values(ships).map((ship) => (
         <ShipMesh key={ship.id} ship={ship} own={ship.id === playerId} />
@@ -80,11 +81,14 @@ function FrameUpdates() {
 /** Lights ships, stations and asteroids. Planets are too far apart to share one direction. */
 function Sunlight({ system }: { system: StarSystem }) {
   const light = useRef<DirectionalLight>(null);
-  useFrame((_, delta) => {
+  useFrame(({ camera }, delta) => {
     if (!light.current) return;
     const { x, y, z } = normalize(scale(frame.own.position, -1));
     light.current.position.set(x, y, z);
-    const intensity = isEclipsed(system, frame.own.position) ? 0.12 : 3.2;
+    // Walls cast no shadows, but only a little sunlight comes in through the entrance.
+    const eye = add(frame.own.position, camera.position);
+    const indoors = system.places.some((place) => place.kind === "station" && isIndoors(place, eye));
+    const intensity = isEclipsed(system, frame.own.position) ? 0.12 : indoors ? 0.5 : 3.2;
     light.current.intensity = MathUtils.damp(light.current.intensity, intensity, 3, delta);
   });
   return (

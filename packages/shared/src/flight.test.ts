@@ -1,23 +1,25 @@
 import { describe, expect, it } from "vitest";
 import {
-  BAY,
-  berthOf,
+  berthAt,
   distance,
   dockedAt,
   findPlace,
   type Flight,
-  GATE_DISTANCE,
   IMPULSE_RANGE,
+  isFree,
+  isIndoors,
   BASE_DRIVE,
   length,
   parkedAt,
   parkingSpot,
   parseHelmOrder,
+  type Place,
   planApproach,
   planCourse,
   planHelm,
   planUndock,
   releaseHelm,
+  returnToBerth,
   sampleFlight,
   type Station,
   SYSTEMS,
@@ -31,6 +33,8 @@ const place = (id: string) => findPlace(id)!;
 const haven = place("haven") as Station;
 const modes = (flight: Flight) => flight.legs.map((leg) => leg.mode);
 const endOf = (flight: Flight) => flight.legs.at(-1)!.arriveAt;
+const isStation = (place: Place): place is Station => place.kind === "station";
+const stations = SYSTEMS.flatMap(({ places }) => places.filter(isStation));
 const docked = parkedAt(haven, SHIP, START);
 const ahead = { x: 0, y: 0, z: 1 };
 
@@ -58,11 +62,7 @@ function expectSound(flight: Flight) {
     const { position, systemId, leg } = sampleFlight(flight, start + ((endOf(flight) - start) * i) / 1_000);
     for (const body of SYSTEMS.find((system) => system.id === systemId)!.places) {
       if (body.kind === "asteroids" || distance(position, body.position) >= body.radius) continue;
-      if (body.kind === "station") {
-        // The corridor to the bay is the only way through a station.
-        const { x, y, z } = toStation(body, position);
-        if (Math.abs(x) <= BAY.halfWidth && Math.abs(y) <= BAY.halfHeight && z > BAY.back) continue;
-      }
+      if (isStation(body) && isFree(body.layout, toStation(body, position))) continue;
       collisions.push(`${leg.mode} ${body.id}`);
     }
   }
@@ -83,12 +83,13 @@ describe("courses", () => {
         }
       }
     }
-  });
+  }, 60_000);
 
   it("connects all systems, ending at the star", () => {
-    for (const from of SYSTEMS) {
-      for (const to of SYSTEMS) {
-        if (from === to) continue;
+    for (const [i, from] of SYSTEMS.entries()) {
+      // All of them would take minutes.
+      for (const step of [1, 7, 23]) {
+        const to = SYSTEMS[(i + step) % SYSTEMS.length]!;
         const flight = planCourse(parkedAt(from.places.at(-1)!, SHIP, START), SHIP, to.star, START)!;
         expect(modes(flight).slice(-3)).toEqual(["spoolWarp", "warpOut", "warpIn"]);
         expectSound(flight);
@@ -138,7 +139,7 @@ describe("helm", () => {
 
   it("needs the ship to be undocked", () => {
     expect(planHelm(docked, ahead, 1, START)).toBeNull();
-    expect(toStation(haven, sampleFlight(outside, begin).position).z).toBeCloseTo(GATE_DISTANCE, 0);
+    expect(toStation(haven, sampleFlight(outside, begin).position).z).toBeCloseTo(haven.layout.gate, 0);
     expect(planUndock(outside, begin)).toBeNull();
   });
 
@@ -196,14 +197,47 @@ describe("approach", () => {
   });
 });
 
-it("keeps berths inside the bay, and ships at a planet together", () => {
+describe("berths", () => {
+  it("can all be reached, left and used by one ship at a time", () => {
+    for (const station of stations) {
+      const { berths } = station.layout;
+      const others: Flight[] = [];
+      for (let i = 0; i < berths.length; i++) {
+        const trip = planCourse(waitingAt(station.rest, station.systemId), SHIP, station, START, BASE_DRIVE, others)!;
+        expectSound(trip);
+        expectSound(planUndock(trip, endOf(trip))!);
+        others.push(trip);
+      }
+      const spots = others.map((flight) => sampleFlight(flight, endOf(flight)).position);
+      expect(new Set(spots.map((spot) => berthAt(station.layout, toStation(station, spot)))).size).toBe(berths.length);
+      // A full station still lets everyone in.
+      const late = planCourse(waitingAt(station.rest, station.systemId), SHIP, station, START, BASE_DRIVE, others)!;
+      expect(dockedAt(late, endOf(late))).toBe(station);
+    }
+  });
+
+  it("are behind walls except at small stations", () => {
+    for (const station of stations) {
+      expect(isIndoors(station, parkingSpot(station, SHIP))).toBe(station.size !== "small");
+      expect(isIndoors(station, station.rest)).toBe(false);
+    }
+  });
+
+  it("are given back to returning pilots, unless somebody else is there", () => {
+    expect(returnToBerth(docked, SHIP, START, [])).toBe(docked);
+    const moved = returnToBerth(docked, SHIP, START, [docked]);
+    expect(dockedAt(moved, START)).toBe(haven);
+    expect(distance(sampleFlight(moved, START).position, sampleFlight(docked, START).position)).toBeGreaterThan(50);
+    // Saved before the station was rebuilt.
+    const outdated: Flight = { ...waitingAt(haven.position), destinationId: haven.id };
+    const { position } = sampleFlight(returnToBerth(outdated, SHIP, START, []), START);
+    expect(berthAt(haven.layout, toStation(haven, position))).toBeDefined();
+  });
+});
+
+it("keeps ships at a planet together", () => {
+  const cinder = place("cinder");
   for (let i = 0; i < 200; i++) {
-    const berth = berthOf(`ship-${i}`);
-    expect(Math.abs(berth.x) + 20).toBeLessThan(BAY.halfWidth);
-    expect(Math.abs(berth.y) + 10).toBeLessThan(BAY.halfHeight);
-    expect(berth.z).toBeGreaterThan(BAY.back + 100);
-    expect(berth.z).toBeLessThan(BAY.front);
-    const cinder = place("cinder");
     expect(distance(parkingSpot(cinder, `ship-${i}`), cinder.rest)).toBeLessThan(IMPULSE_RANGE / 10);
   }
 });

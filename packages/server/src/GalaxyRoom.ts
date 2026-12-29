@@ -15,6 +15,7 @@ import {
   type Flight,
   leaveWork,
   loadCargo,
+  mountedModules,
   MSG,
   type NameResult,
   parkedAt,
@@ -34,6 +35,7 @@ import {
   recallMiner,
   refitShip,
   releaseHelm,
+  returnToBerth,
   sampleFlight,
   sellCargo,
   sellStored,
@@ -108,12 +110,12 @@ export class GalaxyRoom extends Room<{ state: GalaxyState }> {
 
     this.onFlightOrder(MSG.setCourse, ({ flight, id, assets }, now, placeId) => {
       const place = findPlace(placeId);
-      return place ? planCourse(flight, id, place, now, statsOf(assets.fitting)) : null;
+      return place ? planCourse(flight, id, place, now, statsOf(assets.fitting), this.flightsWithout(id)) : null;
     });
     this.onFlightOrder(MSG.approach, ({ flight, id, assets }, now, shipId) => {
       const target = this.pilots.get(shipId as string);
       if (!target?.client || shipId === id) return null;
-      return planApproach(flight, id, target.flight, now, statsOf(assets.fitting));
+      return planApproach(flight, id, target.flight, now, statsOf(assets.fitting), this.flightsWithout(id));
     });
     this.onFlightOrder(MSG.helm, ({ flight, assets }, now, payload) => {
       const order = parseHelmOrder(payload);
@@ -138,7 +140,7 @@ export class GalaxyRoom extends Room<{ state: GalaxyState }> {
     });
     this.onOrder(MSG.debug, ({ id, assets, mayDebug }, now, payload) => {
       const order = mayDebug && parseDebugOrder(payload);
-      return order ? debug(order, id, assets, now) : null;
+      return order ? debug(order, id, assets, now, this.flightsWithout(id)) : null;
     });
     this.onStationOrder(MSG.sell, ({ assets }, _station, now, payload) => {
       const cargo = parseCargo(payload);
@@ -232,7 +234,7 @@ export class GalaxyRoom extends Room<{ state: GalaxyState }> {
     if (!pilot) {
       const { id, name, credits, cargo, mining, fitting, stations, revision } = player;
       const assets: Assets = { credits, cargo, mining, fitting, stations };
-      const flight = player.flight ?? parkedAt(findPlace(START_STATION_ID)!, id, now);
+      const flight = player.flight ?? parkedAt(findPlace(START_STATION_ID)!, id, now, this.flightsWithout(id));
       pilot = { id, name, flight, assets, revision, client: null, helmSavedAt: 0, designedAt: 0, mayDebug };
       this.pilots.set(id, pilot);
     }
@@ -241,7 +243,7 @@ export class GalaxyRoom extends Room<{ state: GalaxyState }> {
     pilot.mayDebug = mayDebug;
     // Same pilot, newer connection: keep the live ship and hand over control.
     previous?.leave(CLOSE_REPLACED, "Connected from another tab or device");
-    pilot.flight = releaseHelm(pilot.flight, now);
+    pilot.flight = returnToBerth(releaseHelm(pilot.flight, now), pilot.id, now, this.flightsWithout(pilot.id));
     client.send(MSG.welcome, { playerId: pilot.id, assets: pilot.assets } satisfies Welcome);
     this.show(pilot);
   }
@@ -265,6 +267,11 @@ export class GalaxyRoom extends Room<{ state: GalaxyState }> {
     return pilot?.client === client ? pilot : undefined;
   }
 
+  /** The flights of all other pilots who are online. */
+  private flightsWithout(id: string): Flight[] {
+    return [...this.pilots.values()].filter((pilot) => pilot.client && pilot.id !== id).map(({ flight }) => flight);
+  }
+
   private apply(pilot: Pilot, change: Change): void {
     Object.assign(pilot, change);
     if (change.assets) pilot.client?.send(MSG.assets, change.assets);
@@ -278,6 +285,7 @@ export class GalaxyRoom extends Room<{ state: GalaxyState }> {
       name: pilot.name,
       flight: JSON.stringify(pilot.flight),
       mining: JSON.stringify(pilot.assets.mining),
+      mounts: JSON.stringify(mountedModules(pilot.assets.fitting)),
     };
     if (ship) Object.assign(ship, synced);
     else this.state.ships.set(pilot.id, new ShipState(synced));

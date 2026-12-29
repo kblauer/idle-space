@@ -1,26 +1,27 @@
 import { AUTO_MINERS, type DeployedMiner, findRock, MINERALS, minerPosition } from "@idle/shared";
 import { useFrame } from "@react-three/fiber";
 import { useRef } from "react";
-import { AdditiveBlending, type BufferGeometry, CylinderGeometry, type Group, type Mesh, Vector3 } from "three";
+import { AdditiveBlending, CylinderGeometry, type Group, type Mesh, Vector3 } from "three";
 import { frame } from "./frame";
-import { buildBlocks } from "./geometry";
+import { buildBlocks, type Model } from "./geometry";
+import { materialsOf } from "./surfaces";
 
 /** One metre long, from the origin towards +z. */
 const BEAM = new CylinderGeometry(0.6, 0.6, 1, 6, 1, true).translate(0, 0.5, 0).rotateX(Math.PI / 2);
 const MAX_DISTANCE = 60_000;
 const end = new Vector3();
-const bodies = new Map<string, BufferGeometry>();
+const bodies = new Map<string, Model>();
 
 /** 12 m long, with its drill towards +z. */
-function bodyOf(accent: string): BufferGeometry {
+function bodyOf(accent: string): Model {
   let body = bodies.get(accent);
   if (!body) {
     body = buildBlocks(
       [
         { size: [4, 4, 6], at: [0, 0, -2], color: "#8b95a5" },
-        { size: [4.4, 1.2, 2], at: [0, 0, -2], color: accent },
-        { size: [2.6, 2.6, 5], at: [0, 0, 3.5], color: "#3c4452", taper: [0.2, 0.2] },
-        { size: [9, 0.4, 3], at: [0, 0, -3], color: "#16324a" },
+        { size: [4.4, 1.2, 2], at: [0, 0, -2], color: accent, surface: "paint" },
+        { size: [2.6, 2.6, 5], at: [0, 0, 3.5], color: "#3c4452", surface: "machinery", taper: [0.2, 0.2], grain: 0.5 },
+        { size: [9, 0.4, 3], at: [0, 0, -3], color: "#ffffff", surface: "solar", grain: 0.5 },
       ],
       9,
     );
@@ -51,11 +52,10 @@ export function MinerMesh({ deployed }: { deployed: DeployedMiner }) {
   });
 
   if (!rock) return null;
+  const { geometry, finishes } = bodyOf(AUTO_MINERS[deployed.miner].color);
   return (
     <group ref={group} visible={false}>
-      <mesh geometry={bodyOf(AUTO_MINERS[deployed.miner].color)}>
-        <meshStandardMaterial vertexColors metalness={0.35} roughness={0.5} />
-      </mesh>
+      <mesh geometry={geometry} material={materialsOf(finishes)} />
       <mesh ref={beam} geometry={BEAM}>
         <meshBasicMaterial
           color={MINERALS[rock.mineral].color}

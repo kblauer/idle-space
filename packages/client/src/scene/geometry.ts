@@ -1,112 +1,159 @@
-import { createRandom } from "@idle/shared";
-import { BoxGeometry, type BufferGeometry, CanvasTexture, Color, Euler, Float32BufferAttribute, Matrix4, Quaternion, RepeatWrapping, SRGBColorSpace, Vector3 } from "three";
-import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
+import { BufferGeometry, Color, Euler, Float32BufferAttribute, Matrix4, Quaternion, Vector3 } from "three";
+import type { Finish, Surface } from "./surfaces";
 
-type Triple = readonly [number, number, number];
+export type Triple = readonly [number, number, number];
 
-/** A box, or a wedge when its +z end is tapered. */
+/** A box along the z axis. With more sides it is a prism, and with a taper its +z end is narrower or wider. */
 export interface Block {
   size: Triple;
   at: Triple;
   color: string;
+  surface?: Surface;
+  /** How much larger than usual the pattern of the surface is. */
+  grain?: number;
+  sides?: number;
   /** Width and height of the +z end relative to the -z end. */
   taper?: readonly [number, number];
-  rotate?: Triple;
+  /** Euler angles, or a quaternion as from `along`. */
+  rotate?: Triple | Quaternion;
   /** Lit windows on the sides. Never on top or below. */
   windows?: boolean;
 }
 
-/** Merges blocks into one flat-shaded geometry with vertex colours. Textures repeat every `tile` metres. */
-export function buildBlocks(blocks: readonly Block[], tile: number): BufferGeometry {
-  const parts = blocks.map(({ size, at, color, taper = [1, 1], rotate = [0, 0, 0], windows }) => {
-    const box = new BoxGeometry(...size).toNonIndexed();
-    const position = box.getAttribute("position");
-    for (let i = 0; i < position.count; i++) {
-      if (position.getZ(i) <= 0) continue;
-      position.setX(i, position.getX(i) * taper[0]);
-      position.setY(i, position.getY(i) * taper[1]);
-    }
-    box.computeVertexNormals();
-
-    // Projected along the main axis of each face, so that panels have the same size everywhere.
-    const normal = box.getAttribute("normal");
-    const uv = box.getAttribute("uv");
-    const windowUv: number[] = [];
-    const colors: number[] = [];
-    const { r, g, b } = new Color(color);
-    for (let i = 0; i < position.count; i++) {
-      const [x, y, z] = [position.getX(i), position.getY(i), position.getZ(i)];
-      const [nx, ny, nz] = [Math.abs(normal.getX(i)), Math.abs(normal.getY(i)), Math.abs(normal.getZ(i))];
-      if (nx > ny && nx > nz) uv.setXY(i, z / tile, y / tile);
-      else if (ny > nz) uv.setXY(i, x / tile, z / tile);
-      else uv.setXY(i, x / tile, y / tile);
-      const lit = windows && ny < 0.5;
-      windowUv.push(lit ? uv.getX(i) : 0, lit ? uv.getY(i) : 0);
-      colors.push(r, g, b);
-    }
-    box.setAttribute("uv1", new Float32BufferAttribute(windowUv, 2));
-    box.setAttribute("color", new Float32BufferAttribute(colors, 3));
-    const rotation = new Quaternion().setFromEuler(new Euler(...rotate));
-    return box.applyMatrix4(new Matrix4().compose(new Vector3(...at), rotation, new Vector3(1, 1, 1)));
-  });
-  return mergeGeometries(parts);
+export interface Model {
+  geometry: BufferGeometry;
+  /** One for each group of the geometry, for `materialsOf`. */
+  finishes: Finish[];
 }
 
-const TEXTURE_SIZE = 512;
+const rotationOf = ({ rotate = [0, 0, 0] }: Block): Quaternion =>
+  rotate instanceof Quaternion ? rotate : new Quaternion().setFromEuler(new Euler(...rotate));
 
-function canvasTexture(draw: (context: CanvasRenderingContext2D) => void): CanvasTexture {
-  const canvas = document.createElement("canvas");
-  canvas.width = canvas.height = TEXTURE_SIZE;
-  draw(canvas.getContext("2d")!);
-  const texture = new CanvasTexture(canvas);
-  texture.wrapS = texture.wrapT = RepeatWrapping;
-  texture.colorSpace = SRGBColorSpace;
-  texture.anisotropy = 8;
-  return texture;
+/** The corners of both ends, counterclockwise, before the block is rotated and moved. */
+function outlineOf({ size: [width, height, depth], sides = 4, taper = [1, 1] }: Block): [Vector3[], Vector3[]] {
+  // The flat sides are where the size says, not the corners.
+  const reach = 1 / Math.cos(Math.PI / sides) / 2;
+  const end = (z: number, [w, h]: readonly [number, number]) =>
+    Array.from({ length: sides }, (_, i) => {
+      const angle = ((i - 0.5) / sides) * 2 * Math.PI;
+      return new Vector3(Math.cos(angle) * reach * width * w, Math.sin(angle) * reach * height * h, z);
+    });
+  return [end(-depth / 2, [1, 1]), end(depth / 2, taper)];
 }
 
-/** Hull plates in slightly different greys, to be tinted by the vertex colours. */
-export function createPanelTexture(seed: number): CanvasTexture {
-  const random = createRandom(seed);
-  return canvasTexture((context) => {
-    const split = (x: number, y: number, w: number, h: number, depth: number) => {
-      if (depth > 0 && (w > 128 || h > 128 || random() < 0.7)) {
-        const at = random() < 0.5 ? 0.5 : 0.25;
-        if (w >= h) {
-          split(x, y, w * at, h, depth - 1);
-          split(x + w * at, y, w * (1 - at), h, depth - 1);
-        } else {
-          split(x, y, w, h * at, depth - 1);
-          split(x, y + h * at, w, h * (1 - at), depth - 1);
+export function cornersOf(block: Block): Vector3[] {
+  const rotation = rotationOf(block);
+  return outlineOf(block)
+    .flat()
+    .map((corner) => corner.applyQuaternion(rotation).add(new Vector3(...block.at)));
+}
+
+/** From a point to the box around a block. 0 inside. */
+export function distanceTo(block: Block, point: Vector3): number {
+  const local = point.clone().sub(new Vector3(...block.at)).applyQuaternion(rotationOf(block).invert());
+  const [width, height, depth] = block.size;
+  const [w, h] = (block.taper ?? [1, 1]).map((factor) => Math.max(1, factor)) as [number, number];
+  const outside = (value: number, size: number) => Math.max(0, Math.abs(value) - size / 2);
+  return Math.hypot(outside(local.x, width * w), outside(local.y, height * h), outside(local.z, depth));
+}
+
+/** Turns the z axis of a block towards `direction`, and its y axis as far as possible towards `up`. */
+export function along(direction: Vector3, up = new Vector3(0, 1, 0)): Quaternion {
+  const z = direction.clone().normalize();
+  const reference = Math.abs(z.dot(up)) > 0.99 ? new Vector3(up.y, up.z, up.x) : up;
+  const x = reference.clone().cross(z).normalize();
+  return new Quaternion().setFromRotationMatrix(new Matrix4().makeBasis(x, z.clone().cross(x), z));
+}
+
+const fraction = (value: number) => value - Math.floor(value);
+
+class Group {
+  readonly position: number[] = [];
+  readonly normal: number[] = [];
+  readonly uv: number[] = [];
+  readonly windowUv: number[] = [];
+  readonly color: number[] = [];
+}
+
+/**
+ * Merges blocks into one flat-shaded geometry with vertex colours. Textures repeat every `tile` metres. They start
+ * somewhere else on each block, and each has a slightly different shade, so that repetition does not show.
+ */
+export function buildBlocks(blocks: readonly Block[], tile: number): Model {
+  const groups = new Map<Finish, Group>();
+
+  blocks.forEach((block, index) => {
+    const { at, color, surface = "plates", grain = 1, windows } = block;
+    const rotation = rotationOf(block);
+    const offset = new Vector3(...at);
+    const [back, front] = outlineOf(block);
+    const sides = back.length;
+    const shade = new Color(color).multiplyScalar(0.88 + 0.24 * fraction(index * 0.7549));
+    const shift = [fraction(index * 0.618), fraction(index * 0.383)] as const;
+    // Floors are horizontal, also in towers.
+    const upright = Math.abs(new Vector3(0, 0, 1).applyQuaternion(rotation).y) > 0.7;
+
+    const face = (corners: readonly Vector3[], uvs: readonly (readonly [number, number])[]) => {
+      const [a, b, c] = corners as [Vector3, Vector3, Vector3];
+      const normal = b.clone().sub(a).cross(c.clone().sub(a)).normalize().applyQuaternion(rotation);
+      const finish: Finish = windows && Math.abs(normal.y) < 0.7 ? `${surface}:lit` : surface;
+      let group = groups.get(finish);
+      if (!group) groups.set(finish, (group = new Group()));
+      const placed = corners.map((corner) => corner.clone().applyQuaternion(rotation).add(offset));
+      for (let i = 2; i < corners.length; i++) {
+        for (const j of [0, i - 1, i]) {
+          const [u, v] = uvs[j]!;
+          group.position.push(...placed[j]!.toArray());
+          group.normal.push(normal.x, normal.y, normal.z);
+          group.uv.push(u / tile / grain + shift[0], v / tile / grain + shift[1]);
+          group.windowUv.push(u / tile + shift[0], v / tile + shift[1]);
+          group.color.push(shade.r, shade.g, shade.b);
         }
-        return;
       }
-      const shade = 185 + Math.floor(random() * 60);
-      context.fillStyle = `rgb(${shade} ${shade} ${shade})`;
-      context.fillRect(x, y, w, h);
-      context.strokeStyle = "rgb(70 74 82)";
-      context.lineWidth = 2;
-      context.strokeRect(x, y, w, h);
     };
-    split(0, 0, TEXTURE_SIZE, TEXTURE_SIZE, 6);
-  });
-}
 
-/** Rows of lit windows on black, as an emissive map. The corner stays dark for blocks without windows. */
-export function createWindowTexture(seed: number): CanvasTexture {
-  const random = createRandom(seed);
-  const texture = canvasTexture((context) => {
-    context.fillStyle = "#000";
-    context.fillRect(0, 0, TEXTURE_SIZE, TEXTURE_SIZE);
-    for (let y = 12; y < TEXTURE_SIZE; y += 32) {
-      if (random() < 0.5) continue;
-      for (let x = 6; x < TEXTURE_SIZE; x += 14) {
-        if (random() < 0.55) continue;
-        context.fillStyle = random() < 0.75 ? "#ffd9a0" : "#a8d8ff";
-        context.fillRect(x, y, 7, 5);
-      }
+    let around = 0;
+    for (let i = 0; i < sides; i++) {
+      const next = (i + 1) % sides;
+      const corners = [back[i]!, back[next]!, front[next]!, front[i]!];
+      const wide = back[i]!.distanceTo(back[next]!);
+      const narrow = front[i]!.distanceTo(front[next]!);
+      const middle = around + wide / 2;
+      const half = block.size[2] / 2;
+      const uvs = [
+        [-half, middle - wide / 2],
+        [-half, middle + wide / 2],
+        [half, middle + narrow / 2],
+        [half, middle - narrow / 2],
+      ] as const;
+      face(corners, upright ? uvs.map(([u, v]) => [v, u] as const) : uvs);
+      around += wide;
     }
+    face(front, front.map(({ x, y }) => [x, y] as const));
+    const reversed = [...back].reverse();
+    face(reversed, reversed.map(({ x, y }) => [x, y] as const));
   });
-  texture.channel = 1;
-  return texture;
+
+  const geometry = new BufferGeometry();
+  const all = [...groups.values()];
+  const attribute = (name: string, size: number, key: keyof Group) => {
+    const values = new Float32Array(all.reduce((total, group) => total + group[key].length, 0));
+    let start = 0;
+    for (const group of all) {
+      values.set(group[key], start);
+      start += group[key].length;
+    }
+    geometry.setAttribute(name, new Float32BufferAttribute(values, size));
+  };
+  attribute("position", 3, "position");
+  attribute("normal", 3, "normal");
+  attribute("uv", 2, "uv");
+  attribute("uv1", 2, "windowUv");
+  attribute("color", 3, "color");
+  let start = 0;
+  all.forEach(({ position }, i) => {
+    geometry.addGroup(start, position.length / 3, i);
+    start += position.length / 3;
+  });
+  return { geometry, finishes: [...groups.keys()] };
 }

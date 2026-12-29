@@ -1,4 +1,4 @@
-import { type Account, type Assets, type Flight, type MiningJob, NO_ASSETS } from "@idle/shared";
+import { type Account, type Assets, type FittedModule, type Flight, type MiningJob, NO_ASSETS } from "@idle/shared";
 import { create } from "zustand";
 
 export interface Ship {
@@ -6,7 +6,9 @@ export interface Ship {
   name: string;
   flight: Flight;
   mining: MiningJob | null;
-  /** The flight and the mining job as received. */
+  /** Its weapons and mining lasers. */
+  mounts: FittedModule[];
+  /** Everything but the name, as received. */
   source: string;
 }
 

@@ -1,14 +1,13 @@
-import { length, sampleFlight } from "@idle/shared";
+import { type FittedModule, length, sampleFlight } from "@idle/shared";
 import { useFrame } from "@react-three/fiber";
-import { useRef } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import { AdditiveBlending, type Group, MathUtils, Matrix4, Quaternion, Vector3 } from "three";
 import type { Ship } from "../net/store";
 import { frame, headingOf } from "./frame";
-import { createPanelTexture } from "./geometry";
 import { selectable } from "./select";
-import { createPlume, ENGINE_NOZZLES, shipGeometry } from "./shipModel";
+import { buildMounts, createPlume, ENGINE_NOZZLES, SHIP_LIGHTS, shipModel } from "./shipModel";
+import { materialsOf } from "./surfaces";
 
-const PANELS = createPanelTexture(11);
 const PLUME = createPlume();
 /** Ships are not drawn from further away. */
 const MAX_DISTANCE = 60_000;
@@ -28,6 +27,8 @@ export function ShipMesh({ ship, own }: { ship: Ship; own: boolean }) {
   const plumes = useRef<Group>(null);
   const placed = useRef(false);
   const thrust = useRef(0);
+  const { geometry, finishes } = shipModel(own ? "#e08a2e" : "#3f7fd0");
+  const mountsJson = JSON.stringify(ship.mounts);
 
   useFrame((_, delta) => {
     if (!group.current || !plumes.current) return;
@@ -35,7 +36,7 @@ export function ShipMesh({ ship, own }: { ship: Ship; own: boolean }) {
     const { x, y, z } = sample.position;
     const origin = frame.own.position;
     group.current.position.set(x - origin.x, y - origin.y, z - origin.z);
-    group.current.visible = sample.systemId === frame.own.systemId && group.current.position.length() < MAX_DISTANCE;
+    group.current.visible = sample.systemId === frame.own.systemId && group.current.position.length() < MAX_DISTANCE && !frame.stowed.has(ship.id);
 
     // Turn smoothly and lean into the turn.
     const facing = headingOf(sample);
@@ -57,9 +58,11 @@ export function ShipMesh({ ship, own }: { ship: Ship; own: boolean }) {
 
   return (
     <group ref={group} {...(own ? {} : selectable({ kind: "ship", id: ship.id }))}>
-      <mesh geometry={shipGeometry(own ? "#e08a2e" : "#3f7fd0")}>
-        <meshStandardMaterial vertexColors map={PANELS} metalness={0.35} roughness={0.5} />
+      <mesh geometry={geometry} material={materialsOf(finishes)} />
+      <mesh geometry={SHIP_LIGHTS}>
+        <meshBasicMaterial vertexColors toneMapped={false} />
       </mesh>
+      <Mounts json={mountsJson} />
       <group ref={plumes}>
         {ENGINE_NOZZLES.map((nozzle, i) => (
           <group key={i} position={[...nozzle]}>
@@ -73,5 +76,26 @@ export function ShipMesh({ ship, own }: { ship: Ship; own: boolean }) {
         ))}
       </group>
     </group>
+  );
+}
+
+/** The weapons and mining lasers that are installed. Takes JSON, which only changes along with them. */
+function Mounts({ json }: { json: string }) {
+  const model = useMemo(() => buildMounts(JSON.parse(json) as FittedModule[]), [json]);
+  useEffect(
+    () => () => {
+      model?.body.geometry.dispose();
+      model?.lights.geometry.dispose();
+    },
+    [model],
+  );
+  if (!model) return null;
+  return (
+    <>
+      <mesh geometry={model.body.geometry} material={materialsOf(model.body.finishes)} />
+      <mesh geometry={model.lights.geometry}>
+        <meshBasicMaterial vertexColors toneMapped={false} />
+      </mesh>
+    </>
   );
 }
