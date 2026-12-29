@@ -91,10 +91,15 @@ export function outletOf({ kind, x, y, direction }: Part): { x: number; y: numbe
   }
 }
 
-/** Whether a part may stand where it is, apart from others in the way. */
-export function suitsFloor({ kind, x, y }: Part): boolean {
+function isOnFloor({ kind, x, y }: Part): boolean {
   const size = sizeOf(kind);
-  if (x < 0 || y < 0 || x + size > FLOOR_WIDTH || y + size > FLOOR_HEIGHT) return false;
+  return x >= 0 && y >= 0 && x + size <= FLOOR_WIDTH && y + size <= FLOOR_HEIGHT;
+}
+
+/** Whether a part may stand where it is, apart from others in the way. */
+export function suitsFloor(part: Part): boolean {
+  const { kind, x, y } = part;
+  if (!isOnFloor(part)) return false;
   if (kind !== "import" && kind !== "export") return true;
   return x === 0 || y === 0 || x === FLOOR_WIDTH - 1 || y === FLOOR_HEIGHT - 1;
 }
@@ -106,12 +111,39 @@ export function layoutPrice(layout: Layout): number {
 
 /** Returns a layout that can be built, or undefined. */
 export function parseLayout(value: unknown): Part[] | undefined {
+  const parts = parseParts(value);
+  return parts?.every(suitsFloor) ? parts : undefined;
+}
+
+/** Parts that can be placed together, for example in several factories. */
+export interface Blueprint {
+  id: string;
+  name: string;
+  /** From the top left corner of the floor. Ports do not need to be at an edge. */
+  parts: Layout;
+}
+
+/** How many each pilot can save. */
+export const BLUEPRINT_LIMIT = 50;
+export const BLUEPRINT_NAME_MAX = 40;
+
+/** Returns what to save, or undefined for anything malformed or empty. */
+export function parseBlueprint(value: unknown): Omit<Blueprint, "id"> | undefined {
+  const { name, parts } = (value ?? {}) as Record<string, unknown>;
+  const trimmed = typeof name === "string" ? name.trim() : "";
+  const parsed = parseParts(parts);
+  if (!trimmed || trimmed.length > BLUEPRINT_NAME_MAX || !parsed?.length) return undefined;
+  return { name: trimmed, parts: parsed };
+}
+
+/** Returns parts that are on the floor and do not overlap, or undefined. */
+function parseParts(value: unknown): Part[] | undefined {
   if (!Array.isArray(value) || value.length > FLOOR_WIDTH * FLOOR_HEIGHT) return undefined;
   const taken = new Set<number>();
   const layout: Part[] = [];
   for (const entry of value as unknown[]) {
     const part = parsePart(entry);
-    if (!part || !suitsFloor(part)) return undefined;
+    if (!part || !isOnFloor(part)) return undefined;
     for (const square of floorSquaresOf(part)) {
       if (taken.has(square)) return undefined;
       taken.add(square);

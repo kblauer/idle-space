@@ -1,6 +1,8 @@
 import { type AuthContext, type Client, Room, ServerError } from "@colyseus/core";
 import {
   type Assets,
+  type BlueprintList,
+  type BlueprintResult,
   buyFactory,
   CLOSE_REPLACED,
   designFactory,
@@ -12,6 +14,7 @@ import {
   MSG,
   type NameResult,
   parkedAt,
+  parseBlueprint,
   parseCargo,
   parseDesignOrder,
   parseFitting,
@@ -43,6 +46,7 @@ import type { PlayerRecord, PlayerStore } from "./store";
 const HELM_SAVE_INTERVAL_MS = 10_000;
 /** Working out how a new factory runs can take a while, so nobody may keep the server busy with it. */
 const DESIGN_INTERVAL_MS = 500;
+const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
 interface Pilot {
   id: string;
@@ -85,6 +89,9 @@ export class GalaxyRoom extends Room<{ state: GalaxyState }> {
     this.auth = auth;
     this.onMessage(MSG.time, () => Date.now());
     this.onMessage(MSG.rename, (client: Client, name: unknown) => this.rename(client, name));
+    this.onMessage(MSG.blueprints, (client: Client) => this.blueprints(client));
+    this.onMessage(MSG.saveBlueprint, (client: Client, payload: unknown) => this.saveBlueprint(client, payload));
+    this.onMessage(MSG.deleteBlueprint, (client: Client, id: unknown) => this.deleteBlueprint(client, id));
 
     this.onFlightOrder(MSG.setCourse, ({ flight, id, assets }, now, placeId) => {
       const place = findPlace(placeId);
@@ -265,6 +272,41 @@ export class GalaxyRoom extends Room<{ state: GalaxyState }> {
     pilot.name = name;
     if (pilot.client) this.show(pilot);
     return "ok";
+  }
+
+  private async blueprints(client: Client): Promise<BlueprintList> {
+    const pilot = this.pilotOf(client);
+    try {
+      return { blueprints: pilot ? await this.store.blueprints(pilot.id) : null };
+    } catch (error) {
+      console.error("Could not load blueprints", error);
+      return { blueprints: null };
+    }
+  }
+
+  private async saveBlueprint(client: Client, payload: unknown): Promise<BlueprintResult> {
+    const pilot = this.pilotOf(client);
+    const parsed = parseBlueprint(payload);
+    if (!pilot || !parsed) return { result: "failed" };
+    try {
+      const blueprint = await this.store.saveBlueprint(pilot.id, parsed);
+      return blueprint ? { result: "ok", blueprint } : { result: "full" };
+    } catch (error) {
+      console.error("Could not save blueprint", error);
+      return { result: "failed" };
+    }
+  }
+
+  private async deleteBlueprint(client: Client, id: unknown): Promise<boolean> {
+    const pilot = this.pilotOf(client);
+    if (!pilot || typeof id !== "string" || !UUID.test(id)) return false;
+    try {
+      await this.store.deleteBlueprint(pilot.id, id);
+      return true;
+    } catch (error) {
+      console.error("Could not delete blueprint", error);
+      return false;
+    }
   }
 
   private async save(pilot: Pilot): Promise<void> {

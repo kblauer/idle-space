@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { type Assets, type Flight, NO_ASSETS } from "@idle/shared";
+import { type Assets, type Blueprint, BLUEPRINT_LIMIT, type Flight, NO_ASSETS } from "@idle/shared";
 
 /** Everything that changes during play. Saved as a whole, so that ore and credits always match. */
 export interface PlayerProgress extends Assets {
@@ -24,6 +24,12 @@ export interface PlayerStore {
   rename(playerId: string, name: string): Promise<boolean>;
   /** Ignores revisions older than the stored one, so out-of-order writes are harmless. */
   save(playerId: string, progress: PlayerProgress): Promise<void>;
+  /** Oldest first. */
+  blueprints(playerId: string): Promise<Blueprint[]>;
+  /** Null when the pilot has as many as allowed. */
+  saveBlueprint(playerId: string, blueprint: Omit<Blueprint, "id">): Promise<Blueprint | null>;
+  /** Does nothing unless it belongs to the pilot. */
+  deleteBlueprint(playerId: string, id: string): Promise<void>;
   /** Rejects when the store is unusable. */
   check(): Promise<void>;
   close(): Promise<void>;
@@ -32,6 +38,7 @@ export interface PlayerStore {
 /** Development and test store. Everything is lost when the process exits. */
 export class MemoryPlayerStore implements PlayerStore {
   private readonly byUser = new Map<string, PlayerRecord>();
+  private readonly byPilot = new Map<string, Blueprint[]>();
 
   async load(userId: string): Promise<PlayerRecord | null> {
     const record = this.byUser.get(userId);
@@ -56,6 +63,22 @@ export class MemoryPlayerStore implements PlayerStore {
   async save(playerId: string, progress: PlayerProgress): Promise<void> {
     const record = this.find(playerId);
     if (record && record.revision < progress.revision) Object.assign(record, progress);
+  }
+
+  async blueprints(playerId: string): Promise<Blueprint[]> {
+    return this.byPilot.get(playerId) ?? [];
+  }
+
+  async saveBlueprint(playerId: string, blueprint: Omit<Blueprint, "id">): Promise<Blueprint | null> {
+    const others = await this.blueprints(playerId);
+    if (others.length >= BLUEPRINT_LIMIT) return null;
+    const saved = { id: randomUUID(), ...blueprint };
+    this.byPilot.set(playerId, [...others, saved]);
+    return saved;
+  }
+
+  async deleteBlueprint(playerId: string, id: string): Promise<void> {
+    this.byPilot.set(playerId, (await this.blueprints(playerId)).filter((blueprint) => blueprint.id !== id));
   }
 
   async check(): Promise<void> {}

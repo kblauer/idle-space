@@ -8,21 +8,29 @@ import {
   sizeOf,
   type Square,
 } from "@idle/shared";
-import { memo, type PointerEvent, useRef } from "react";
+import { memo, type PointerEvent, useEffect, useRef } from "react";
 import { gridOf, trackOf } from "./beltShape";
+import { type Box, covers } from "./factoryEdit";
 import { MovingItem, PartCover, PartTrack } from "./FactoryParts";
 
 interface FactoryBoardProps {
   layout: Layout;
   flow: FactoryFlow;
-  selected: Part | null;
+  selected: Layout;
+  /** The parts that are being dragged away. */
+  moving: Layout;
+  /** What is being selected. */
+  area: Box | null;
   /** What would be placed under the mouse. */
-  ghost: { part: Part; possible: boolean } | null;
+  ghost: { parts: Layout; possible: boolean } | null;
   /** Ports can only be placed at the edge. */
   showEdge: boolean;
   /** Whether a finger draws instead of scrolling. */
   drawing: boolean;
-  onStart(square: Square): void;
+  /** Whether selected parts can be dragged. Fingers scroll everywhere else. */
+  movable: boolean;
+  /** `add` is whether the shift key is held. */
+  onStart(square: Square, how: { touch: boolean; add: boolean }): void;
   onMove(square: Square, pressed: boolean): void;
   onEnd(square: Square | null): void;
   onLeave(): void;
@@ -30,18 +38,29 @@ interface FactoryBoardProps {
 
 /** The factory floor. One unit of the drawing is one square. */
 export function FactoryBoard(props: FactoryBoardProps) {
-  const { layout, flow, selected, ghost, showEdge, drawing, onStart, onMove, onEnd, onLeave } = props;
+  const { layout, flow, selected, moving, area, ghost, showEdge, drawing, movable } = props;
+  const { onStart, onMove, onEnd, onLeave } = props;
   const pressed = useRef(false);
+  const floor = useRef<SVGSVGElement>(null);
 
-  const squareOf = (event: PointerEvent<SVGSVGElement>): Square => {
-    const box = event.currentTarget.getBoundingClientRect();
-    const x = Math.floor(((event.clientX - box.left) / box.width) * FLOOR_WIDTH);
-    const y = Math.floor(((event.clientY - box.top) / box.height) * FLOOR_HEIGHT);
-    return { x: Math.min(FLOOR_WIDTH - 1, Math.max(0, x)), y: Math.min(FLOOR_HEIGHT - 1, Math.max(0, y)) };
-  };
+  // React cannot keep a finger from scrolling, because it listens passively.
+  useEffect(() => {
+    const element = floor.current;
+    if (!element || !movable || selected.length === 0) return;
+    const keep = (event: TouchEvent) => {
+      if (event.touches.length !== 1) return;
+      const square = squareAt(element, event.touches[0]!);
+      if (selected.some((part) => covers(part, square))) event.preventDefault();
+    };
+    element.addEventListener("touchstart", keep, { passive: false });
+    return () => element.removeEventListener("touchstart", keep);
+  }, [movable, selected]);
+
+  const squareOf = (event: PointerEvent<SVGSVGElement>) => squareAt(event.currentTarget, event);
 
   return (
     <svg
+      ref={floor}
       className={drawing ? "floor floor-drawing" : "floor"}
       viewBox={`0 0 ${FLOOR_WIDTH} ${FLOOR_HEIGHT}`}
       role="img"
@@ -49,9 +68,9 @@ export function FactoryBoard(props: FactoryBoardProps) {
       data-testid="floor"
       onPointerDown={(event) => {
         if (event.button !== 0) return;
-        if (drawing) event.currentTarget.setPointerCapture(event.pointerId);
+        event.currentTarget.setPointerCapture(event.pointerId);
         pressed.current = true;
-        onStart(squareOf(event));
+        onStart(squareOf(event), { touch: event.pointerType === "touch", add: event.shiftKey });
       }}
       onPointerMove={(event) => onMove(squareOf(event), pressed.current)}
       onPointerUp={(event) => {
@@ -76,16 +95,28 @@ export function FactoryBoard(props: FactoryBoardProps) {
         <rect x="0.5" y="0.5" width={FLOOR_WIDTH - 1} height={FLOOR_HEIGHT - 1} className="floor-edge" />
       )}
       <Parts layout={layout} flow={flow} />
-      {selected && <Outline part={selected} className="floor-selected" />}
+      {(moving.length > 0 ? moving : selected).map((part) => (
+        <Outline key={keyOf(part)} part={part} className={moving.length > 0 ? "floor-moving" : "floor-selected"} />
+      ))}
+      {area && <rect {...area} rx="0.1" className="floor-box" />}
       {ghost && (
         <g className={ghost.possible ? "floor-ghost" : "floor-ghost floor-ghost-blocked"}>
-          <PartTrack part={ghost.part} track={trackOf(gridOf(layout), ghost.part)} running={false} />
-          <PartCover part={ghost.part} running={false} />
-          <Outline part={ghost.part} className="floor-outline" />
+          <StillParts parts={ghost.parts} around={layout} />
+          {ghost.parts.map((part) => (
+            <Outline key={keyOf(part)} part={part} className="floor-outline" />
+          ))}
         </g>
       )}
     </svg>
   );
+}
+
+/** The closest square to a point on the page. */
+function squareAt(floor: SVGSVGElement, { clientX, clientY }: { clientX: number; clientY: number }): Square {
+  const box = floor.getBoundingClientRect();
+  const x = Math.floor(((clientX - box.left) / box.width) * FLOOR_WIDTH);
+  const y = Math.floor(((clientY - box.top) / box.height) * FLOOR_HEIGHT);
+  return { x: Math.min(FLOOR_WIDTH - 1, Math.max(0, x)), y: Math.min(FLOOR_HEIGHT - 1, Math.max(0, y)) };
 }
 
 /** Only drawn again when something changes, unlike everything that follows the mouse or the clock. */
@@ -114,6 +145,21 @@ const Parts = memo(function Parts({ layout, flow }: { layout: Layout; flow: Fact
     </>
   );
 });
+
+/** Without anything moving. `around` is what else can bend belts. */
+export function StillParts({ parts, around = [] }: { parts: Layout; around?: Layout }) {
+  const grid = gridOf([...around, ...parts]);
+  return (
+    <>
+      {parts.map((part) => (
+        <PartTrack key={keyOf(part)} part={part} track={trackOf(grid, part)} running={false} />
+      ))}
+      {parts.map((part) => (
+        <PartCover key={keyOf(part)} part={part} running={false} />
+      ))}
+    </>
+  );
+}
 
 const keyOf = ({ kind, x, y }: Part) => `${kind}:${x}:${y}`;
 

@@ -81,6 +81,24 @@ built. Machines cost credits, which are paid back when they are removed.
 | Assembler | 3 × 3 | Frames, motors and circuits, and drive cores, processors and reactor cores from those |
 | Shipyard | 4 × 4 | Ship modules |
 
+Drag a part to move it; with a finger, tap it first. To select several parts, drag from a free square or use **Select
+area**. They can be moved, turned, copied and removed together, and `Shift` adds to the selection. Copies can be pasted
+into other factories. **Blueprints** saves a selection or a whole factory to the pilot's account, up to 50.
+
+On a keyboard, the buttons show their keys. All but `Esc` can be changed under **Settings**:
+
+| Key | Does |
+|---|---|
+| `1`–`9` | Belt, splitter, crossing, import port, export port, smelter, press, assembler, shipyard |
+| `V`, `S`, `X` | Select, select area, erase |
+| `R`, `Shift`+`R` | Rotate the selected, dragged or next parts |
+| `Q` | Continue with a part like the one under the mouse |
+| `Ctrl`+`C`, `Ctrl`+`V` | Copy the selection and place it, place it again |
+| `Ctrl`+`Z`, `Ctrl`+`Y` | Undo, redo |
+| `Delete` | Remove the selected parts |
+| `B`, `P`, `C` | Build, open the blueprints, open the recipes |
+| `Esc` | Cancel, clear the selection, then close the factory |
+
 **Recipes** on the factory screen lists everything that machines can make. Choosing one shows a flowchart of all its steps
 from the minerals on, with the number of machines that keep each other busy.
 

@@ -66,4 +66,16 @@ describe.skipIf(!url)("PostgresPlayerStore", () => {
     await store.save(id, older);
     expect(await store.load(userId)).toMatchObject(newer);
   });
+
+  it("keeps blueprints for the pilot who saved them", async () => {
+    const { id } = (await store.create(await newUser(), newName()))!;
+    const other = (await store.create(await newUser(), newName()))!;
+    const parts = [{ kind: "belt", x: 0, y: 0, direction: 0, item: null }] as const;
+    const first = (await store.saveBlueprint(id, { name: "First", parts }))!;
+    const second = (await store.saveBlueprint(id, { name: "Second", parts }))!;
+    await store.deleteBlueprint(other.id, first.id);
+    expect(await store.blueprints(id)).toEqual([first, second]);
+    await store.deleteBlueprint(id, first.id);
+    expect(await store.blueprints(id)).toEqual([second]);
+  });
 });

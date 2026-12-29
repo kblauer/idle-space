@@ -1,4 +1,4 @@
-import { type Layout, parseLayout, type Part } from "./factory";
+import { type Blueprint, type Layout, parseLayout, type Part } from "./factory";
 import type { Assets } from "./mining";
 import type { Vec3 } from "./vec";
 
@@ -36,6 +36,12 @@ export const MSG = {
   time: "time",
   /** Client -> server request. Payload: the new username. Replies with a `NameResult`. */
   rename: "rename",
+  /** Client -> server request. Replies with a `BlueprintList`. */
+  blueprints: "blueprints",
+  /** Client -> server request. Payload: a `Blueprint` without id. Replies with a `BlueprintResult`. */
+  saveBlueprint: "saveBlueprint",
+  /** Client -> server request. Payload: its id. Replies with whether it is gone. */
+  deleteBlueprint: "deleteBlueprint",
   /** Server -> client. First message after joining: `Welcome`. */
   welcome: "welcome",
   /** Server -> client. Payload: the pilot's own `Assets`, whenever they change. */
@@ -87,6 +93,13 @@ export interface Welcome {
   playerId: string;
   assets: Assets;
 }
+
+export interface BlueprintList {
+  /** Oldest first. Null when they could not be loaded. */
+  blueprints: Blueprint[] | null;
+}
+
+export type BlueprintResult = { result: "ok"; blueprint: Blueprint } | { result: "full" | "failed" };
 
 export type NameResult = "ok" | "invalid" | "taken" | "failed";
 

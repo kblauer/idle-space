@@ -132,6 +132,15 @@ test("a pilot rebinds a key, and it is kept after a reload", async ({ browser })
   await page.keyboard.press("w");
   await expect(mapKey).toHaveText("W");
   await expect(throttleKey).toHaveText("–");
+  // In factories the same key can do something else, also together with Ctrl.
+  const beltKey = settings.getByRole("button", { name: /^Main key for Belt/ });
+  await beltKey.click();
+  await page.keyboard.press("w");
+  await expect(beltKey).toHaveText("W");
+  await expect(mapKey).toHaveText("W");
+  await beltKey.click();
+  await page.keyboard.press("Control+Shift+k");
+  await expect(beltKey).toHaveText("Ctrl+Shift+K");
   await expect(map).toBeHidden();
   await page.keyboard.press("Escape");
   await expect(settings).toBeHidden();
