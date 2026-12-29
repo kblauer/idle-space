@@ -241,6 +241,30 @@ test("a pilot looks at the ship's modules", async ({ browser }) => {
   await context.close();
 });
 
+test("a pilot trades the ship in for larger ones", async ({ browser }) => {
+  test.slow();
+  const { context, page, errors } = await launchPilot(browser);
+  const debug = page.getByRole("dialog", { name: "Debug" });
+  await page.getByRole("button", { name: "Debug" }).click();
+  await debug.getByRole("spinbutton", { name: "Credits" }).fill("400000");
+  await debug.getByRole("button", { name: "Give credits" }).click();
+  await debug.getByRole("button", { name: "Close debug" }).click();
+  await page.getByRole("button", { name: "Ship", exact: true }).click();
+  const ship = page.getByRole("dialog", { name: "Ship" });
+  const performance = ship.getByRole("region", { name: "Performance" });
+  await ship.getByRole("button", { name: "Halberd: Buy for 50,000 cr" }).click();
+  await expect(performance).toContainText("400 units");
+  await expect(page.getByTestId("credits")).toHaveText("350,000 cr");
+  await ship.getByRole("button", { name: "Colossus: Buy for 350,000 cr" }).click();
+  await expect(performance).toContainText("1500 units");
+  await expect(ship.getByTestId("ship-grid")).toBeVisible();
+  await page.reload();
+  await expect(page.getByTestId("credits")).toHaveText("0 cr");
+  await expect(performance).toContainText("1500 units");
+  expect(errors).toEqual([]);
+  await context.close();
+});
+
 test("a pilot changes their username, but not to a taken one", async ({ browser }) => {
   test.slow();
   const a = await launchPilot(browser);

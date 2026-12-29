@@ -2,8 +2,11 @@ import { length } from "@idle/shared";
 import { useFrame, useThree } from "@react-three/fiber";
 import { useEffect, useRef } from "react";
 import { MathUtils, type PerspectiveCamera } from "three";
+import { useGame } from "../net/store";
 import { frame, headingOf } from "./frame";
+import { DESIGNS } from "./ships/shipModel";
 
+// For the smallest ship. The camera stays further away from larger ones.
 const MIN_DISTANCE = 45;
 const MAX_DISTANCE = 9_000;
 const FOV = 55;
@@ -87,7 +90,7 @@ export function ChaseCamera() {
       state.turn = MathUtils.damp(state.turn, 0, 2, delta);
       state.tilt = MathUtils.damp(state.tilt, 0, 2, delta);
     }
-    state.distance = MathUtils.damp(state.distance, state.zoom, 8, delta);
+    state.distance = MathUtils.damp(state.distance, state.zoom * DESIGNS[useGame.getState().assets.ship].view, 8, delta);
 
     const yaw = state.yaw + state.turn;
     const pitch = MathUtils.clamp(state.pitch + state.tilt - 0.22, -1.5, 1.5);

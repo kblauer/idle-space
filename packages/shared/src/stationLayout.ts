@@ -95,7 +95,7 @@ export function createLayout(id: string, size: StationSize, variant?: StationVar
           radius: 1_800,
           halfWidth: [330, 400],
           halfHeight: [150, 190],
-          back: [560, 740],
+          back: [630, 810],
           front: 320,
           entry: { halfWidth: between(130, 155), halfHeight: between(68, 82), front: 640 },
           tiers: 1,
@@ -111,7 +111,7 @@ export function createLayout(id: string, size: StationSize, variant?: StationVar
           radius: 4_500,
           halfWidth: [620, 840],
           halfHeight: [400, 500],
-          back: [900, 1_400],
+          back: [970, 1_470],
           front: 1_100,
           entry: { halfWidth: between(220, 290), halfHeight: between(120, 160), front: 1_900 },
           tiers: 2 + Math.floor(random() * 2),
@@ -148,8 +148,8 @@ function hall(between: Between, spec: HallSpec): Shape {
   const halfHeight = between(...spec.halfHeight);
   const { radius, front, entry, tiers, rows, gap, inset } = spec;
   const back = -between(...spec.back);
-  // The camera of a parked ship is behind it.
-  const first = back + 170;
+  // The camera of a parked ship is behind it. The rows begin with a large one.
+  const first = back + 240;
   const yaw = between(0.3, 0.65);
   const low = -halfHeight + 45;
   const high = halfHeight - 260;

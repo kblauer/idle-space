@@ -101,11 +101,11 @@ function Panels({ online }: { online: boolean }) {
   const windows: Record<WindowId, () => ReactNode> = {
     map: () => <MapView own={own} now={now} />,
     cargo: () => (
-      <CargoWindow cargo={cargo} hold={statsOf(assets.fitting).hold} own={own} now={now} online={online} />
+      <CargoWindow cargo={cargo} hold={statsOf(assets).hold} own={own} now={now} online={online} />
     ),
     sell: () => <SellWindow cargo={cargo} station={station} online={online} />,
     station: () => <StationWindow cargo={cargo} docked={station} now={now} online={online} />,
-    ship: () => <ShipView docked={station} now={now} online={online} />,
+    ship: () => <ShipView cargo={cargo} docked={station} now={now} online={online} />,
     pilots: () => <PilotsWindow now={now} />,
     settings: () => <SettingsDialog />,
     account: () => <AccountWindow name={own.name} />,
@@ -171,7 +171,7 @@ function MiningProgress({ job, now }: { job: MiningJob; now: number }) {
   return (
     <>
       <span className="muted">
-        Hold {unitsIn(cargoAt(assets, now))} / {statsOf(assets.fitting).hold} · full in {formatDuration(job.endAt - now)}
+        Hold {unitsIn(cargoAt(assets, now))} / {statsOf(assets).hold} · full in {formatDuration(job.endAt - now)}
       </span>
       <Meter tone="drive" value={miningCycles(job, now) % 1} label="Mining cycle" />
     </>

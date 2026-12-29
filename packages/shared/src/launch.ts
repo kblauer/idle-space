@@ -61,7 +61,7 @@ export function fireMiner(
   now: number,
 ): { flight: Flight; assets: Assets } | null {
   const rock = findRock(rockId);
-  const plan = rock && planMining(flight, rock, now, statsOf(assets.fitting));
+  const plan = rock && planMining(flight, rock, now, statsOf(assets));
   if (!plan) return null;
   // Without a trip, the ship can go on mining.
   const ready = plan.flight === flight ? assets : leaveWork(assets, now);

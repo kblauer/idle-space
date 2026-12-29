@@ -2,13 +2,13 @@ import { useFrame } from "@react-three/fiber";
 import { type RefObject, useEffect, useMemo, useRef } from "react";
 import { AdditiveBlending, BufferGeometry, CircleGeometry, DoubleSide, Float32BufferAttribute, type Group, ShaderMaterial } from "three";
 import { frame } from "./frame";
-import { ENGINE_NOZZLES, NOZZLE_WIDTH } from "./shipModel";
+import type { Nozzle } from "./ships/design";
 
 const SIDES = 8;
-/** Metres at full thrust. */
-const LENGTH = 15;
-/** Leaves the rim of the nozzle dark. */
-const RADIUS = (NOZZLE_WIDTH / 2) * 0.86;
+/** At full thrust, relative to the width of the nozzle. */
+const LENGTH = 4.2;
+/** For a nozzle that is one metre wide. Leaves its rim dark. */
+const RADIUS = 0.43;
 
 /** One metre long, towards -z. Begins with the outline of the nozzle, and gets round and narrow behind it. */
 function createFlame(radius: number, bulge: number): BufferGeometry {
@@ -151,33 +151,31 @@ function animate({ thrust, time }: Uniforms, power: number): void {
 }
 
 /** What comes out of the engines of a ship. `thrust` is 0 when they are off, and about 1 at full power. */
-export function Plumes({ thrust }: { thrust: RefObject<number> }) {
+export function Plumes({ nozzles, thrust }: { nozzles: readonly Nozzle[]; thrust: RefObject<number> }) {
   const group = useRef<Group>(null);
-  const flames = useRef<Group>(null);
   const { uniforms, flame, core, glow } = useMemo(() => createMaterials(), []);
   useEffect(() => () => [flame, core, glow].forEach((material) => material.dispose()), [flame, core, glow]);
 
   useFrame(() => {
-    if (!group.current || !flames.current) return;
+    if (!group.current) return;
     const power = thrust.current;
     group.current.visible = power > 0.02;
     animate(uniforms, power);
     const flicker = 1 + 0.03 * Math.sin(frame.now / 23) + 0.02 * Math.sin(frame.now / 61);
-    flames.current.scale.z = LENGTH * power * flicker;
+    // Each nozzle has its flame first, and then its glow.
+    for (const nozzle of group.current.children) nozzle.children[0]!.scale.z = LENGTH * power * flicker;
   });
 
   return (
-    <group ref={group} position={[0, 0, ENGINE_NOZZLES[0][2]]}>
-      <group ref={flames}>
-        {ENGINE_NOZZLES.map(([x, y]) => (
-          <group key={x} position={[x, y, 0]}>
+    <group ref={group}>
+      {nozzles.map(({ at, width }) => (
+        <group key={at[0]} position={[...at]} scale={width}>
+          <group>
             <mesh geometry={FLAME} material={flame} />
             <mesh geometry={CORE} material={core} scale={[1, 1, 0.62]} />
           </group>
-        ))}
-      </group>
-      {ENGINE_NOZZLES.map(([x, y]) => (
-        <mesh key={x} geometry={GLOW} material={glow} position={[x, y, -0.04]} />
+          <mesh geometry={GLOW} material={glow} position={[0, 0, -0.01]} />
+        </group>
       ))}
     </group>
   );

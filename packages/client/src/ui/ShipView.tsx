@@ -1,16 +1,17 @@
 import {
+  type Cargo,
+  effectsIn,
   type FittedModule,
   fits,
   holdingsOf,
-  HULL,
-  HULL_HEIGHT,
-  HULL_WIDTH,
   MODULE_IDS,
   type ModuleEffects,
   type ModuleId,
   MODULES,
   refitShip,
   shapeOf,
+  type ShipId,
+  SHIPS,
   type ShipStats,
   type Square,
   squaresOf,
@@ -20,41 +21,15 @@ import {
   type Turns,
   wholeUnits,
 } from "@idle/shared";
-import { type PointerEvent, useRef, useState } from "react";
+import { type PointerEvent, useMemo, useRef, useState } from "react";
 import { orders } from "../net/connection";
 import { useGame } from "../net/store";
 import { formatSpeed } from "./format";
 import { Button } from "./kit/Button";
 import { Actions, Panel, Readout, Section } from "./kit/display";
 import { Window } from "./kit/Window";
-
-/** The right half of the ship's outline, from the nose to the stern. One unit is one square of the grid. */
-const HALF_OUTLINE = [
-  [6.5, -1],
-  [7.2, -0.3],
-  [7.4, 0.7],
-  [8.3, 1],
-  [8.3, 4.5],
-  [10.3, 4.8],
-  [10.3, 7.7],
-  [11.8, 7.8],
-  [11.8, 4.7],
-  [12.3, 4.5],
-  [12.3, 3.2],
-  [12.7, 3.2],
-  [12.7, 4.5],
-  [13.2, 4.7],
-  [13.2, 10],
-  [12.9, 10.4],
-  [10.4, 10.9],
-  [10.3, 15],
-  [9.8, 15.7],
-  [7.2, 15.7],
-  [6.8, 15],
-  [6.8, 12.3],
-] as const;
-const mirrored = [...HALF_OUTLINE].reverse().map(([x, y]) => [HULL_WIDTH - x, y] as const);
-const OUTLINE = [...HALF_OUTLINE, ...mirrored].map((point) => point.join()).join(" ");
+import { ShipOutline, viewOf } from "./ShipOutline";
+import { Shipyard } from "./Shipyard";
 
 const SLOT_NAMES = { engine: "Engine bay", mount: "Needs a hardpoint", hull: "Hull" } as const;
 
@@ -68,8 +43,8 @@ const EFFECT_NAMES: Record<keyof ModuleEffects, (value: number) => string> = {
   firepower: (value) => `+${value} firepower`,
 };
 
-function describeEffects(id: ModuleId): string {
-  const effects = Object.entries(MODULES[id].effects) as [keyof ModuleEffects, number][];
+function describeEffects(ship: ShipId, id: ModuleId): string {
+  const effects = Object.entries(effectsIn(ship, id)) as [keyof ModuleEffects, number][];
   return effects.map(([effect, value]) => EFFECT_NAMES[effect](value)).join(", ");
 }
 
@@ -80,21 +55,34 @@ interface Hand {
 }
 
 /** The first way to put a module over a square, with its middle if possible. */
-function placeOver(fitting: readonly FittedModule[], { module, turns }: Hand, square: Square): FittedModule | null {
+function placeOver(
+  ship: ShipId,
+  fitting: readonly FittedModule[],
+  { module, turns }: Hand,
+  square: Square,
+): FittedModule | null {
   const shape = shapeOf(module, turns);
   const middle = { x: Math.max(...shape.map(({ x }) => x)) / 2, y: Math.max(...shape.map(({ y }) => y)) / 2 };
   const away = ({ x, y }: Square) => Math.hypot(x - middle.x, y - middle.y);
   for (const grip of [...shape].sort((a, b) => away(a) - away(b))) {
     const fitted = { module, turns, x: square.x - grip.x, y: square.y - grip.y };
-    if (fits(fitting, fitted)) return fitted;
+    if (fits(ship, fitting, fitted)) return fitted;
   }
   return null;
 }
 
-/** The ship from above, and what can be built into it from the storage of the station. */
-export function ShipView({ docked, now, online }: { docked?: Station; now: number; online: boolean }) {
+interface ShipViewProps {
+  /** In the hold. */
+  cargo: Cargo;
+  docked?: Station;
+  now: number;
+  online: boolean;
+}
+
+/** The ship from above, what can be built into it from the storage of the station, and other ships. */
+export function ShipView({ cargo, docked, now, online }: ShipViewProps) {
   const assets = useGame((state) => state.assets);
-  const { fitting } = assets;
+  const { ship, fitting } = assets;
   const [hand, setHand] = useState<Hand | null>(null);
   /** An installed module, as the same object that is in the fitting. */
   const [chosen, setChosen] = useState<FittedModule | null>(null);
@@ -107,11 +95,11 @@ export function ShipView({ docked, now, online }: { docked?: Station; now: numbe
   // A module that moves does not block itself.
   const others = hand && selected ? fitting.filter((fitted) => fitted !== selected) : fitting;
   const canRefit = (next: readonly FittedModule[]) => !!docked && online && !!refitShip(assets, docked.id, next, now);
-  const ghost = hand && hover && placeOver(others, hand, hover);
+  const ghost = hand && hover && placeOver(ship, others, hand, hover);
 
   const tap = (square: Square) => {
     if (hand) {
-      const placed = placeOver(others, hand, square);
+      const placed = placeOver(ship, others, hand, square);
       if (!placed || !canRefit([...others, placed])) return;
       orders.refit([...others, placed]);
       setHand(null);
@@ -130,13 +118,14 @@ export function ShipView({ docked, now, online }: { docked?: Station; now: numbe
     setHand(null);
     setChosen(null);
   };
+  const free = useMemo(() => freeSquares(ship, others, hand), [ship, others, hand]);
   const without = fitting.filter((fitted) => fitted !== selected);
 
   return (
     <Window
       id="ship"
       title="Ship"
-      aside="Modules"
+      aside={SHIPS[ship].name}
       fill
       onKeyDown={(event) => {
         if (event.code !== "KeyR" || !hand) return;
@@ -147,10 +136,11 @@ export function ShipView({ docked, now, online }: { docked?: Station; now: numbe
     >
       <div ref={columns} className="ship-columns">
         <ShipGrid
+          ship={ship}
           fitting={others}
           selected={hand ? null : selected}
           ghost={ghost}
-          hand={hand}
+          free={free}
           onTap={tap}
           onHover={setHover}
         />
@@ -160,7 +150,7 @@ export function ShipView({ docked, now, online }: { docked?: Station; now: numbe
               <>
                 <strong>{MODULES[hand.module].name}</strong>
                 <p className="muted">
-                  {HULL_SQUARES.some((square) => placeOver(others, hand, square))
+                  {free.size > 0
                     ? "Choose one of the bright squares."
                     : "There is no room for it this way. Rotate it, or move other modules."}
                 </p>
@@ -176,7 +166,7 @@ export function ShipView({ docked, now, online }: { docked?: Station; now: numbe
             ) : selected ? (
               <>
                 <strong>{MODULES[selected.module].name}</strong>
-                <p className="muted">{describeEffects(selected.module)}</p>
+                <p className="muted">{describeEffects(ship, selected.module)}</p>
                 {docked && (
                   <Actions>
                     <Button
@@ -199,7 +189,7 @@ export function ShipView({ docked, now, online }: { docked?: Station; now: numbe
               </p>
             )}
           </Panel>
-          <Stats stats={statsOf(fitting)} />
+          <Stats stats={statsOf(assets)} />
           {docked && (
             <Section title={`In storage at ${docked.name}`} label="Stored modules">
               {available.length === 0 && (
@@ -220,7 +210,7 @@ export function ShipView({ docked, now, online }: { docked?: Station; now: numbe
                       <span>
                         {MODULES[id].name} × {stored[id]}
                         <span className="muted">
-                          {describeEffects(id)} · {SLOT_NAMES[MODULES[id].slot]}
+                          {describeEffects(ship, id)} · {SLOT_NAMES[MODULES[id].slot]}
                         </span>
                       </span>
                     </Button>
@@ -229,6 +219,7 @@ export function ShipView({ docked, now, online }: { docked?: Station; now: numbe
               </ul>
             </Section>
           )}
+          {docked && <Shipyard cargo={cargo} docked={docked} now={now} online={online} />}
         </div>
       </div>
     </Window>
@@ -245,32 +236,42 @@ function ShapeIcon({ id }: { id: ModuleId }) {
   );
 }
 
-const HULL_SQUARES = HULL.flatMap((row, y) => [...row].flatMap((kind, x) => (kind === "." ? [] : [{ x, y, kind }])));
+const hullSquares = (ship: ShipId) =>
+  SHIPS[ship].hull.flatMap((row, y) => [...row].flatMap((kind, x) => (kind === "." ? [] : [{ x, y, kind }])));
+const keyOf = ({ x, y }: Square) => `${x},${y}`;
+
+/** The keys of all squares where the module in hand can go. */
+function freeSquares(ship: ShipId, fitting: readonly FittedModule[], hand: Hand | null): ReadonlySet<string> {
+  if (!hand) return new Set();
+  return new Set(hullSquares(ship).filter((square) => placeOver(ship, fitting, hand, square)).map(keyOf));
+}
+
 const SQUARE_CLASSES: Record<string, string> = { "#": "hull-square", T: "hull-square hardpoint", E: "hull-square bay" };
-/** Around the grid, for the outline. */
-const VIEW = { x: -0.5, y: -1.3, width: HULL_WIDTH + 1, height: HULL_HEIGHT + 2.3 };
 
 interface ShipGridProps {
+  ship: ShipId;
   fitting: readonly FittedModule[];
   selected: FittedModule | null;
   ghost: FittedModule | null;
-  hand: Hand | null;
+  /** Squares to highlight. */
+  free: ReadonlySet<string>;
   onTap(square: Square): void;
   onHover(square: Square | null): void;
 }
 
-function ShipGrid({ fitting, selected, ghost, hand, onTap, onHover }: ShipGridProps) {
+function ShipGrid({ ship, fitting, selected, ghost, free, onTap, onHover }: ShipGridProps) {
+  const view = viewOf(ship);
   const squareOf = (event: PointerEvent<SVGSVGElement>): Square => {
     const box = event.currentTarget.getBoundingClientRect();
     return {
-      x: Math.floor(VIEW.x + ((event.clientX - box.left) / box.width) * VIEW.width),
-      y: Math.floor(VIEW.y + ((event.clientY - box.top) / box.height) * VIEW.height),
+      x: Math.floor(view.x + ((event.clientX - box.left) / box.width) * view.width),
+      y: Math.floor(view.y + ((event.clientY - box.top) / box.height) * view.height),
     };
   };
   return (
     <svg
       className="ship-grid"
-      viewBox={`${VIEW.x} ${VIEW.y} ${VIEW.width} ${VIEW.height}`}
+      viewBox={`${view.x} ${view.y} ${view.width} ${view.height}`}
       role="img"
       aria-label="Ship from above"
       data-testid="ship-grid"
@@ -278,15 +279,15 @@ function ShipGrid({ fitting, selected, ghost, hand, onTap, onHover }: ShipGridPr
       onPointerMove={(event) => onHover(squareOf(event))}
       onPointerLeave={() => onHover(null)}
     >
-      <polygon points={OUTLINE} className="ship-outline" />
-      {HULL_SQUARES.map(({ x, y, kind }) => (
+      <ShipOutline ship={ship} />
+      {hullSquares(ship).map(({ x, y, kind }) => (
         <rect
           key={`${x},${y}`}
           x={x + 0.04}
           y={y + 0.04}
           width="0.92"
           height="0.92"
-          className={`${SQUARE_CLASSES[kind]}${hand && placeOver(fitting, hand, { x, y }) ? " hull-free" : ""}`}
+          className={`${SQUARE_CLASSES[kind]}${free.has(keyOf({ x, y })) ? " hull-free" : ""}`}
         />
       ))}
       {fitting.map((fitted) => (

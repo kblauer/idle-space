@@ -3,6 +3,7 @@ import { Client, type Room } from "@colyseus/sdk";
 import {
   type Account,
   type Assets,
+  berthAt,
   BLUEPRINT_LIMIT,
   type BlueprintResult,
   CLOSE_REPLACED,
@@ -20,6 +21,8 @@ import {
   type Place,
   type Rock,
   rocksOf,
+  type Station,
+  toStation,
   type Welcome,
 } from "@idle/shared";
 import { afterAll, beforeAll, expect, it, vi } from "vitest";
@@ -389,6 +392,25 @@ it("fits modules from the storage, which make the ship better", async () => {
   await pilot.room.leave();
   const again = await join(cookie);
   expect(again.assets.fitting).toEqual([module]);
+  await again.room.leave();
+});
+
+it("trades ships, and moves them to a pad of their size", async () => {
+  const cookie = await newPilot({ credits: 460_000 });
+  const pilot = await join(cookie);
+  const padOf = () => {
+    const haven = findPlace("haven") as Station;
+    return berthAt(haven.layout, toStation(haven, endOf(flightOf(pilot.room, pilot.playerId))))?.size;
+  };
+  expect(padOf()).toBe("small");
+  pilot.room.send(MSG.tradeShip, "yacht");
+  pilot.room.send(MSG.tradeShip, "colossus");
+  await vi.waitFor(() => expect(pilot.room.state.ships.get(pilot.playerId).model).toBe("colossus"));
+  expect(pilot.assets).toMatchObject({ ship: "colossus", credits: 60_000 });
+  expect(padOf()).toBe("large");
+  await pilot.room.leave();
+  const again = await join(cookie);
+  expect(again.assets.ship).toBe("colossus");
   await again.room.leave();
 });
 

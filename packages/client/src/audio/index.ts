@@ -54,7 +54,8 @@ export function startAudio(): void {
     if (status !== "online" || before.status !== "online" || assets === before.assets) return;
     if (assets.credits > before.assets.credits) play("earn");
     else if (assets.credits < before.assets.credits) play("spend");
-    if (JSON.stringify(assets.fitting) !== JSON.stringify(before.assets.fitting)) play("refit");
+    const { ship, fitting } = before.assets;
+    if (assets.ship !== ship || JSON.stringify(assets.fitting) !== JSON.stringify(fitting)) play("refit");
   });
 }
 
@@ -137,7 +138,7 @@ function followShip(): HumLevels {
   if (last) playChanges(last, moment, !!ship.mining && now >= ship.mining.endAt);
   last = moment;
 
-  const speed = Math.min(1, length(velocity) / statsOf(useGame.getState().assets.fitting).speed);
+  const speed = Math.min(1, length(velocity) / statsOf(useGame.getState().assets).speed);
   const throttle = mode === "helm" ? useUi.getState().throttle : speed;
   const engines = mode === "impulse" || mode === "helm" || mode === "brake";
   return {

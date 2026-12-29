@@ -77,12 +77,12 @@ export function debug(
         return { assets: updateHoldings(assets, stationId, now, { storage }) };
       }
       const stopped = stopMining(assets, now);
-      const room = Math.max(0, statsOf(assets.fitting).hold - unitsIn(stopped.cargo));
+      const room = Math.max(0, statsOf(assets).hold - unitsIn(stopped.cargo));
       return { assets: { ...stopped, cargo: adjust(stopped.cargo, item, Math.min(amount, room)) } };
     }
     case "teleport":
       return {
-        flight: parkedAt(findPlace(order.placeId) as Place, shipId, now, statsOf(assets.fitting).size, others),
+        flight: parkedAt(findPlace(order.placeId) as Place, shipId, now, statsOf(assets).size, others),
         assets: leaveWork(assets, now),
       };
     case "jump": {

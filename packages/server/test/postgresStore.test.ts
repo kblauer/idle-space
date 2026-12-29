@@ -58,6 +58,7 @@ describe.skipIf(!url)("PostgresPlayerStore", () => {
       credits: 3_000_000_000,
       cargo: {},
       mining: { rockId: "drift:0", startAt: 1, endAt: 2 },
+      ship: "halberd",
       fitting: [{ module: "cargoPod", x: 3, y: 5, turns: 0 }],
       stations: { haven: { storage: { steel: 1.5 }, factories: [{ layout: [] }], since: 5 } },
       revision: 2,

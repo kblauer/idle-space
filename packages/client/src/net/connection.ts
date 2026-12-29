@@ -14,6 +14,7 @@ import {
   type HelmOrder,
   MSG,
   type NameResult,
+  type ShipId,
   type Welcome,
 } from "@idle/shared";
 import { loadAccount, renewSession } from "./account";
@@ -23,6 +24,7 @@ interface SyncedShip {
   name: string;
   flight: string;
   mining: string;
+  model: ShipId;
   mounts: string;
 }
 
@@ -57,6 +59,7 @@ export const orders = {
   buyFactory: () => room?.send(MSG.buyFactory),
   design: (order: DesignOrder) => room?.send(MSG.design, order),
   refit: (fitting: readonly FittedModule[]) => room?.send(MSG.refit, fitting),
+  tradeShip: (ship: ShipId) => room?.send(MSG.tradeShip, ship),
   /** Ignored unless this pilot may debug. */
   debug: (order: DebugOrder) => room?.send(MSG.debug, order),
 };
@@ -150,13 +153,13 @@ async function play(joined: Room): Promise<number> {
 function readShips(state: SyncedState): Record<string, Ship> {
   const known = useGame.getState().ships;
   const ships: Record<string, Ship> = {};
-  state.ships?.forEach(({ name, flight, mining, mounts }, id) => {
+  state.ships?.forEach(({ name, flight, mining, model, mounts }, id) => {
     const ship = known[id];
-    const source = flight + mining + mounts;
+    const source = flight + mining + model + mounts;
     if (ship?.source === source && ship.name === name) ships[id] = ship;
     else {
       const parsed = { flight: JSON.parse(flight), mining: JSON.parse(mining), mounts: JSON.parse(mounts) };
-      ships[id] = { id, name, ...parsed, source };
+      ships[id] = { id, name, model, ...parsed, source };
     }
   });
   return ships;

@@ -36,7 +36,7 @@ export function takeHelm(): void {
   const { ships, playerId, status, assets } = useGame.getState();
   const ship = playerId ? ships[playerId] : undefined;
   if (useUi.getState().helm || !ship || status !== "online" || !canSteer(ship, serverNow())) return;
-  const throttle = Math.min(1, length(frame.own.velocity) / statsOf(assets.fitting).speed);
+  const throttle = Math.min(1, length(frame.own.velocity) / statsOf(assets).speed);
   useUi.setState({ helm: true, throttle, selection: null });
 }
 

@@ -160,7 +160,7 @@ function Storage({ station, here, cargo, now }: { station: Station; here: boolea
   const { net } = flowWith(holdings.factories, exact, minerIncome(holdings.miners ?? [], now));
   const storage = wholeUnits(exact);
   const aboard = here ? cargo : {};
-  const room = statsOf(assets.fitting).hold - unitsIn(cargo);
+  const room = statsOf(assets).hold - unitsIn(cargo);
   const items = ITEM_IDS.filter((id) => exact[id] || aboard[id] || net[id]);
 
   const move = (id: ItemId, available: number | undefined, order: (cargo: Cargo) => void, limit = Infinity) => {

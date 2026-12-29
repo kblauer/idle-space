@@ -32,6 +32,8 @@ export const MSG = {
   design: "design",
   /** Client -> server. Payload: all `FittedModule`s that the ship should have. New ones come from the storage. */
   refit: "refit",
+  /** Client -> server. Payload: `ShipId`. Trades the ship in for another one at the station it is docked at. */
+  tradeShip: "tradeShip",
   /** Client -> server. Payload: `DebugOrder`. Ignored unless the pilot may debug. */
   debug: "debug",
   /** Client -> server. Cancels the trip and brakes, or stops mining. Ignored once a drive is engaged. */
