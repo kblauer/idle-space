@@ -2,6 +2,7 @@ import { dockedAt, isDriveEngaged, isMining, length, miningCycles, statsOf } fro
 import { type Ship, useGame } from "../net/store";
 import { frame } from "../scene/frame";
 import { useUi } from "../ui/state";
+import { useWindows } from "../ui/windows";
 import { type Effect, EFFECTS } from "./effects";
 import { createMixer, type Mixer, setChannel } from "./mixer";
 import { createMusic, type Mood } from "./music";
@@ -42,9 +43,11 @@ export function startAudio(): void {
   };
   addEventListener("click", onClick, { capture: true });
   useUi.subscribe((ui, before) => {
-    if ((ui.open && ui.open !== before.open) || (ui.factory && !before.factory)) play("open");
-    else if ((before.open && !ui.open) || (before.factory && !ui.factory)) play("close");
+    if (!!ui.factory !== !!before.factory) play(ui.factory ? "open" : "close");
     if (ui.selection && ui.selection !== before.selection) play("select");
+  });
+  useWindows.subscribe(({ open }, before) => {
+    if (open.length !== before.open.length) play(open.length > before.open.length ? "open" : "close");
   });
   useGame.subscribe(({ status, assets }, before) => {
     // What the pilot already had when joining is no news.

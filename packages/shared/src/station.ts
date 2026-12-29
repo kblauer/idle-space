@@ -52,7 +52,7 @@ export function flowWith(factories: readonly Factory[], storage: Cargo): Station
 }
 
 /** Changes what a pilot owns at a station, after everything that was made there until now. */
-function update(assets: Assets, stationId: string, now: number, change: Partial<Holdings>): Assets {
+export function updateHoldings(assets: Assets, stationId: string, now: number, change: Partial<Holdings>): Assets {
   const holdings = holdingsOf(assets, stationId);
   const next = { storage: change.storage ?? storageAt(holdings, now), factories: holdings.factories, since: now };
   return { ...assets, stations: { ...assets.stations, [stationId]: { ...next, ...change } } };
@@ -63,7 +63,7 @@ export function buyFactory(assets: Assets, station: Station, now: number): Asset
   const { factories } = holdingsOf(assets, station.id);
   const credits = assets.credits - factoryPrice(factories.length);
   if (factories.length >= FACTORY_LIMITS[station.size] || credits < 0) return null;
-  return update({ ...assets, credits }, station.id, now, { factories: [...factories, { layout: [] }] });
+  return updateHoldings({ ...assets, credits }, station.id, now, { factories: [...factories, { layout: [] }] });
 }
 
 /** Rebuilds a factory. Null when it does not exist or the pilot cannot pay for the additional machines. */
@@ -79,7 +79,7 @@ export function designFactory(
   if (!factory) return null;
   const credits = assets.credits + layoutPrice(factory.layout) - layoutPrice(layout);
   if (credits < 0) return null;
-  return update({ ...assets, credits }, stationId, now, { factories: factories.with(index, { layout }) });
+  return updateHoldings({ ...assets, credits }, stationId, now, { factories: factories.with(index, { layout }) });
 }
 
 /** Moves cargo from the hold into the storage. Null when the hold does not contain all of it. */
@@ -88,7 +88,7 @@ export function storeCargo(assets: Assets, stationId: string, moved: Cargo, now:
   const cargo = takeCargo(stopped.cargo, moved);
   if (!cargo) return null;
   const storage = addCargo(storageAt(holdingsOf(assets, stationId), now), moved);
-  return update({ ...stopped, cargo }, stationId, now, { storage });
+  return updateHoldings({ ...stopped, cargo }, stationId, now, { storage });
 }
 
 /** Moves items from the storage into the hold. Null when they are not there or do not fit. */
@@ -97,14 +97,14 @@ export function loadCargo(assets: Assets, stationId: string, moved: Cargo, now: 
   const storage = takeCargo(storageAt(holdingsOf(assets, stationId), now), moved);
   const cargo = addCargo(stopped.cargo, moved);
   if (!storage || unitsIn(cargo) > statsOf(assets.fitting).hold) return null;
-  return update({ ...stopped, cargo }, stationId, now, { storage });
+  return updateHoldings({ ...stopped, cargo }, stationId, now, { storage });
 }
 
 /** Sells straight from the storage. Null when it does not contain all of it. */
 export function sellStored(assets: Assets, stationId: string, sold: Cargo, now: number): Assets | null {
   const storage = takeCargo(storageAt(holdingsOf(assets, stationId), now), sold);
   if (!storage) return null;
-  return update({ ...assets, credits: assets.credits + valueOf(sold) }, stationId, now, { storage });
+  return updateHoldings({ ...assets, credits: assets.credits + valueOf(sold) }, stationId, now, { storage });
 }
 
 /**
@@ -121,5 +121,5 @@ export function refitShip(
   const available = addCargo(storageAt(holdingsOf(assets, stationId), now), modulesIn(assets.fitting));
   const storage = takeCargo(available, modulesIn(fitting));
   if (!storage || unitsIn(stopped.cargo) > statsOf(fitting).hold) return null;
-  return update({ ...stopped, fitting }, stationId, now, { storage });
+  return updateHoldings({ ...stopped, fitting }, stationId, now, { storage });
 }

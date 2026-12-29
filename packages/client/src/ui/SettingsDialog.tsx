@@ -15,12 +15,19 @@ import {
   SECTIONS,
   useBindings,
 } from "./bindings";
-import { Window } from "./Window";
+import { Button } from "./kit/Button";
+import { Section as WindowSection } from "./kit/display";
+import { Window } from "./kit/Window";
+import { resetWindows } from "./windows";
 
 export function SettingsDialog() {
   return (
-    <Window title="Settings">
+    <Window id="settings" title="Settings">
       <Sound />
+      <WindowSection title="Windows">
+        <p className="muted">Drag a window by its title, and resize it at its lower right corner.</p>
+        <Button onClick={resetWindows}>Reset window layout</Button>
+      </WindowSection>
       <Controls />
     </Window>
   );
@@ -31,8 +38,7 @@ const CHANNELS: Record<Channel, string> = { music: "Music", effects: "Effects" }
 function Sound() {
   const volume = useVolume();
   return (
-    <section aria-labelledby="sound-title">
-      <h2 id="sound-title">Sound</h2>
+    <WindowSection title="Sound">
       {(Object.keys(CHANNELS) as Channel[]).map((channel) => (
         <label key={channel} className="volume">
           <span>{CHANNELS[channel]}</span>
@@ -51,7 +57,7 @@ function Sound() {
           <span>{Math.round(volume[channel] * 100)}%</span>
         </label>
       ))}
-    </section>
+    </WindowSection>
   );
 }
 
@@ -101,8 +107,7 @@ function Controls() {
   }, [listening]);
 
   return (
-    <section aria-labelledby="controls-title">
-      <h2 id="controls-title">Controls</h2>
+    <WindowSection title="Controls">
       <p className="muted">
         Choose a key to change it, then press the new one. Keys for factories can be combined with Ctrl and Shift. In
         flight, drag to look around, and scroll or pinch to zoom.
@@ -124,26 +129,25 @@ function Controls() {
                   const name = `${slot === 0 ? "Main" : "Alternative"} key for ${ACTIONS[action]}`;
                   return (
                     <span key={slot} className="binding-slot">
-                      <button
-                        type="button"
+                      <Button
                         aria-label={`${name}: ${active ? "press a key" : (binding?.label ?? "none")}`}
-                        aria-pressed={active}
+                        pressed={active}
                         onClick={() => {
                           setMessage("");
                           setListening({ action, slot });
                         }}
                       >
                         {active ? "Press a key" : (binding?.label ?? "–")}
-                      </button>
+                      </Button>
                       {binding && !active && (
-                        <button
-                          type="button"
+                        <Button
+                          variant="quiet"
                           className="binding-clear"
                           aria-label={`Clear ${name}`}
                           onClick={() => bind(action, slot, null)}
                         >
                           ✕
-                        </button>
+                        </Button>
                       )}
                     </span>
                   );
@@ -156,15 +160,14 @@ function Controls() {
       <p className="muted settings-message" role="status">
         {message}
       </p>
-      <button
-        type="button"
+      <Button
         onClick={() => {
           resetBindings();
           setMessage("Default controls restored.");
         }}
       >
         Restore defaults
-      </button>
-    </section>
+      </Button>
+    </WindowSection>
   );
 }

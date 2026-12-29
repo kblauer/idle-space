@@ -23,7 +23,7 @@ import {
 } from "@idle/shared";
 import { afterAll, beforeAll, expect, it, vi } from "vitest";
 import { createApp } from "../src/app";
-import { createAuth } from "../src/auth";
+import { type Auth, createAuth } from "../src/auth";
 import { MemoryPlayerStore, type PlayerProgress } from "../src/store";
 
 const PORT = 25_670;
@@ -31,9 +31,11 @@ const url = `http://localhost:${PORT}`;
 const store = new MemoryPlayerStore();
 let server: Server;
 let pilotCount = 0;
+let auth: Auth;
 
 beforeAll(async () => {
-  const auth = createAuth({ baseURL: url, secret: "a-secret-that-is-only-used-in-tests", guests: true });
+  const secret = "a-secret-that-is-only-used-in-tests";
+  auth = createAuth({ baseURL: url, secret, guests: true, debuggers: [] });
   server = createApp({ store, auth });
   await server.listen(PORT);
 });
@@ -161,7 +163,7 @@ it("ignores invalid orders", async () => {
 });
 
 it("needs a signed-in user with a username, and offers no private rooms", async () => {
-  expect(await account()).toEqual({ signedIn: false, name: null, google: false, guest: true });
+  expect(await account()).toEqual({ signedIn: false, name: null, google: false, guest: true, debug: false });
   await expect(connect("")).rejects.toThrow(/Sign in/);
   await expect(connect("better-auth.session_token=forged.value")).rejects.toThrow(/Sign in/);
   expect((await chooseName("", "Nobody")).status).toBe(401);
@@ -362,6 +364,42 @@ it("keeps the blueprints of each pilot, up to the limit", async () => {
   load.mockRestore();
   await room.leave();
   await other.room.leave();
+});
+
+it("carries out debug orders of nobody but debuggers", async () => {
+  const cookie = await newPilot();
+  const pilot = await join(cookie);
+  const give = { kind: "credits", amount: 5_000 };
+  expect((await account(cookie)).debug).toBe(false);
+  pilot.room.send(MSG.debug, give);
+  pilot.room.send(MSG.debug, { kind: "teleport", placeId: "perch" });
+  await pilot.room.request(MSG.time);
+  expect(pilot.assets).toEqual(NO_ASSETS);
+  expect(flightOf(pilot.room, pilot.playerId).destinationId).toBe("haven");
+  await pilot.room.leave();
+
+  const { userOf } = auth;
+  const listed = vi.spyOn(auth, "userOf").mockImplementation(async (headers) => {
+    const user = await userOf(headers);
+    return user && { ...user, debug: true };
+  });
+  try {
+    const tester = await join(cookie);
+    tester.room.send(MSG.debug, "everything");
+    tester.room.send(MSG.debug, give);
+    tester.room.send(MSG.debug, { kind: "teleport", placeId: "perch" });
+    await vi.waitFor(() => expect(tester.assets.credits).toBe(5_000));
+    await vi.waitFor(() => expect(flightOf(tester.room, tester.playerId).destinationId).toBe("perch"));
+    await tester.room.leave();
+  } finally {
+    listed.mockRestore();
+  }
+  // The right to debug is checked again for each connection.
+  const again = await join(cookie);
+  again.room.send(MSG.debug, give);
+  await again.room.request(MSG.time);
+  expect(again.assets.credits).toBe(5_000);
+  await again.room.leave();
 });
 
 it("hides storage errors from clients", async () => {

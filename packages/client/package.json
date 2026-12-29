@@ -10,6 +10,8 @@
   },
   "dependencies": {
     "@colyseus/sdk": "^0.18.11",
+    "@fontsource/chakra-petch": "^6.0.1",
+    "@fontsource/share-tech-mono": "^6.0.0",
     "@idle/shared": "workspace:*",
     "@react-three/fiber": "^9.8.2",
     "better-auth": "^1.7.32",

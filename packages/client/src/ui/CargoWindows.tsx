@@ -11,44 +11,38 @@ import { useState } from "react";
 import { orders } from "../net/connection";
 import { formatCredits } from "./format";
 import { ItemName } from "./ItemName";
-import { Window } from "./Window";
+import { Button } from "./kit/Button";
+import { Meter, Table } from "./kit/display";
+import { Checkbox, NumberInput } from "./kit/fields";
+import { Window } from "./kit/Window";
 
 const contentsOf = (cargo: Cargo) => ITEM_IDS.filter((id) => cargo[id]).map((id) => ({ id, units: cargo[id]! }));
 
 export function CargoWindow({ cargo, hold }: { cargo: Cargo; hold: number }) {
   const used = unitsIn(cargo);
   return (
-    <Window title="Cargo">
+    <Window id="cargo" title="Cargo">
       <p>
         <span data-testid="hold">
           {used} / {hold}
         </span>{" "}
         units{used >= hold && " · hold full"}
       </p>
-      <progress value={used} max={hold} aria-label="Hold" />
+      <Meter value={used} max={hold} label="Hold" />
       {used === 0 ? (
         <p className="muted">The hold is empty. Fly to an asteroid belt and choose an asteroid to mine it.</p>
       ) : (
-        <table>
-          <thead>
-            <tr>
-              <th>Item</th>
-              <th>Units</th>
-              <th>Value</th>
+        <Table columns={["Item", "Units", "Value"]}>
+          {contentsOf(cargo).map(({ id, units }) => (
+            <tr key={id}>
+              <td>
+                <ItemName id={id} />
+              </td>
+              <td>{units}</td>
+              <td>{formatCredits(valueOf({ [id]: units }))}</td>
             </tr>
-          </thead>
-          <tbody>
-            {contentsOf(cargo).map(({ id, units }) => (
-              <tr key={id}>
-                <td>
-                  <ItemName id={id} />
-                </td>
-                <td>{units}</td>
-                <td>{formatCredits(valueOf({ [id]: units }))}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+          ))}
+        </Table>
       )}
     </Window>
   );
@@ -64,7 +58,7 @@ export function SellWindow({ cargo, station, online }: { cargo: Cargo; station?:
   const sell = (id: ItemId, units: number) => setKept({ ...kept, [id]: cargo[id]! - units });
 
   return (
-    <Window title="Sell">
+    <Window id="sell" title="Sell">
       {!station ? (
         <p className="muted">Dock at a station to sell your cargo.</p>
       ) : contents.length === 0 ? (
@@ -72,21 +66,12 @@ export function SellWindow({ cargo, station, online }: { cargo: Cargo; station?:
       ) : (
         <>
           <p className="muted">Choose what to sell to {station.name}.</p>
-          <table>
-            <thead>
-              <tr>
-                <th>Item</th>
-                <th>Per unit</th>
-                <th>Units</th>
-              </tr>
-            </thead>
-            <tbody>
+          <Table columns={["Item", "Per unit", "Units"]}>
               {contents.map(({ id, units }) => (
                 <tr key={id}>
                   <td>
                     <label className="sell-choice">
-                      <input
-                        type="checkbox"
+                      <Checkbox
                         checked={sold[id]! > 0}
                         onChange={(event) => sell(id, event.target.checked ? units : 0)}
                       />
@@ -95,9 +80,7 @@ export function SellWindow({ cargo, station, online }: { cargo: Cargo; station?:
                   </td>
                   <td>{formatCredits(ITEMS[id].price)}</td>
                   <td>
-                    <input
-                      type="number"
-                      inputMode="numeric"
+                    <NumberInput
                       min={0}
                       max={units}
                       value={sold[id]}
@@ -110,11 +93,10 @@ export function SellWindow({ cargo, station, online }: { cargo: Cargo; station?:
                   </td>
                 </tr>
               ))}
-            </tbody>
-          </table>
-          <button
-            type="button"
-            className="primary"
+          </Table>
+          <Button
+            variant="primary"
+            wide
             disabled={!online || unitsIn(sold) === 0}
             onClick={() => {
               orders.sell(sold);
@@ -122,7 +104,7 @@ export function SellWindow({ cargo, station, online }: { cargo: Cargo; station?:
             }}
           >
             Sell for {formatCredits(valueOf(sold))}
-          </button>
+          </Button>
         </>
       )}
     </Window>

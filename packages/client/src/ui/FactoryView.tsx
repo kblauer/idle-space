@@ -57,6 +57,8 @@ import { Inspector, Production, SelectionPanel } from "./FactoryPanels";
 import { PartIcon } from "./FactoryParts";
 import { choosesPart, HINTS, isPartTool, itemsFor, nameOf, PART_KINDS, type Tool } from "./factoryTools";
 import { formatCredits } from "./format";
+import { Button, CloseButton } from "./kit/Button";
+import { Actions, Panel, TitleBar } from "./kit/display";
 import { RecipesWindow } from "./RecipesWindow";
 import { useUi } from "./state";
 
@@ -393,23 +395,18 @@ export function FactoryView({ stationId, index, docked, now, online }: FactoryVi
   }, []);
 
   return (
-    <div ref={dialog} className="map factory" role="dialog" aria-label="Factory" tabIndex={-1}>
-      <header>
-        <strong>
-          Factory {index + 1} <span className="muted">{findPlace(stationId)?.name}</span>
-        </strong>
+    <div ref={dialog} className="screen" role="dialog" aria-label="Factory" tabIndex={-1}>
+      <TitleBar title={`Factory ${index + 1}`} aside={findPlace(stationId)?.name}>
         <div className="header-buttons">
-          <button type="button" onClick={() => setOpen("blueprints")}>
+          <Button onClick={() => setOpen("blueprints")}>
             Blueprints <Key action="blueprints" />
-          </button>
-          <button type="button" onClick={() => setOpen("recipes")}>
+          </Button>
+          <Button onClick={() => setOpen("recipes")}>
             Recipes <Key action="recipes" />
-          </button>
-          <button type="button" aria-label="Close factory" onClick={() => useUi.setState({ factory: null })}>
-            ✕
-          </button>
+          </Button>
+          <CloseButton label="Close factory" onClick={() => useUi.setState({ factory: null })} />
         </div>
-      </header>
+      </TitleBar>
       {editable && (
         <div className="tools" role="toolbar" aria-label="Parts">
           <ToolButton id="select" tool={tool} onChoose={chooseTool}>
@@ -418,12 +415,12 @@ export function FactoryView({ stationId, index, docked, now, online }: FactoryVi
           <ToolButton id="area" tool={tool} onChoose={chooseTool}>
             Select area
           </ToolButton>
-          <button type="button" disabled={past.length === 0} onClick={() => step(undo)}>
+          <Button disabled={past.length === 0} onClick={() => step(undo)}>
             Undo <Key action="undo" />
-          </button>
-          <button type="button" disabled={future.length === 0} onClick={() => step(redo)}>
+          </Button>
+          <Button disabled={future.length === 0} onClick={() => step(redo)}>
             Redo <Key action="redo" />
-          </button>
+          </Button>
           {PART_KINDS.map((id) => (
             <ToolButton key={id} id={id} tool={tool} onChoose={chooseTool}>
               <PartIcon kind={id} />
@@ -434,12 +431,12 @@ export function FactoryView({ stationId, index, docked, now, online }: FactoryVi
           <ToolButton id="erase" tool={tool} onChoose={chooseTool}>
             Erase
           </ToolButton>
-          <button type="button" className="rotate" onClick={() => rotate(1)}>
+          <Button className="rotate" onClick={() => rotate(1)}>
             Rotate {isPartTool(tool) && ["→", "↓", "←", "↑"][direction]} <Key action="rotate" />
-          </button>
-          <button type="button" disabled={!clipboard} aria-pressed={tool === "stamp"} onClick={paste}>
+          </Button>
+          <Button disabled={!clipboard} pressed={tool === "stamp"} onClick={paste}>
             Paste <Key action="paste" />
-          </button>
+          </Button>
         </div>
       )}
       <div className="floor-area">
@@ -460,7 +457,7 @@ export function FactoryView({ stationId, index, docked, now, online }: FactoryVi
         />
       </div>
       <div className="factory-bottom">
-        <section className="panel" aria-label="Part">
+        <Panel label="Part">
           {selected.length > 1 && tool === "select" ? (
             <SelectionPanel
               parts={selected}
@@ -496,22 +493,22 @@ export function FactoryView({ stationId, index, docked, now, online }: FactoryVi
               )}
             </>
           )}
-        </section>
-        <section className="panel" aria-label="Production">
+        </Panel>
+        <Panel label="Production">
           <Production layout={shown} flow={own} changed={changed} />
           {changed && (
-            <div className="actions">
-              <button type="button" onClick={() => setDraft(factory, undefined, layout)}>
+            <Actions>
+              <Button onClick={() => setDraft(factory, undefined, layout)}>
                 Discard
-              </button>
-              <button type="button" className="primary" disabled={!canBuild} onClick={build}>
+              </Button>
+              <Button variant="primary" disabled={!canBuild} onClick={build}>
                 {affordable ? "Build" : "Too expensive:"}
                 {cost > 0 && ` for ${formatCredits(cost)}`}
                 {cost < 0 && ` and get ${formatCredits(-cost)}`} <Key action="build" />
-              </button>
-            </div>
+              </Button>
+            </Actions>
           )}
-        </section>
+        </Panel>
       </div>
       {open === "recipes" && (
         <RecipesWindow first={single && isMachine(single.kind) ? single.item : null} onClose={() => setOpen(null)} />
@@ -556,9 +553,9 @@ interface ToolButtonProps {
 
 function ToolButton({ id, tool, onChoose, children }: ToolButtonProps) {
   return (
-    <button type="button" aria-label={ACTIONS[id]} aria-pressed={tool === id} onClick={() => onChoose(id)}>
+    <Button aria-label={ACTIONS[id]} pressed={tool === id} onClick={() => onChoose(id)}>
       {children}
       <Key action={id} />
-    </button>
+    </Button>
   );
 }

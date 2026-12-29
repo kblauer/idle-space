@@ -63,6 +63,22 @@ Music and effects are synthesized in the browser by `packages/client/src/audio`,
 is composed while it plays: each system has its own key, and stations, factories and drives change the mood. Volumes are
 under **Settings**. Browsers allow sound only after the first click or key, and it pauses while the tab is hidden.
 
+## Windows
+
+Everything in the menu opens in a window of its own. Several can be open at once: drag them by their title, and resize them
+at the lower right corner. `Esc` closes the one in front. Flying by keyboard keeps working meanwhile. Which windows are
+open, where and how large is saved in the browser. **Settings** has a button to reset it.
+
+The parts of the interface are in `packages/client/src/ui/kit`, with their colours and fonts in `kit.css`. All corners are
+square.
+
+## Debugging
+
+The **Debug** window shows the ship's exact position and flight, gives and takes credits, cargo and ship modules, and teleports
+the ship to any place, target or point in space. Only the Google accounts listed in `DEBUG_EMAILS` on the server, separated
+by commas, get to see it, and the server ignores such orders from anyone else. Where test pilots can sign in, which is never
+the case on the live site, everyone may debug unless `DEBUG_EMAILS` is set.
+
 ## Mining and trade
 
 Every system has one to four asteroid belts. Point at an asteroid to see its mineral, click it, and choose **Mine**. The
@@ -138,7 +154,8 @@ and weapons only have numbers so far, because there is no combat yet.
    **Audience**, or only listed test users can sign in.
 6. On the service, set `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` from there, and `AUTH_SECRET` to a random text, such
    as the output of `openssl rand -base64 32`. With a custom domain, also set `BASE_URL` to `https://<custom domain>`.
+7. To use the debug window on the live site, set `DEBUG_EMAILS` to the address of your Google account.
 
-The server refuses to start without these settings, and Railway then keeps the previous version running.
+The server refuses to start without settings 3 and 6, and Railway then keeps the previous version running.
 
 Each push to `main` is then deployed once the CI workflow passes.

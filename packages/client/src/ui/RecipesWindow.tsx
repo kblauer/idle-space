@@ -2,6 +2,8 @@ import { inputsOf, type ItemId, ITEMS, MACHINE_IDS, MACHINES, productsOf, usesOf
 import { memo, useEffect, useRef, useState } from "react";
 import { PartIcon } from "./FactoryParts";
 import { formatRate } from "./format";
+import { Button } from "./kit/Button";
+import { Dialog } from "./kit/Dialog";
 import { ItemName } from "./ItemName";
 import { chartOf, STEP_HEIGHT, STEP_WIDTH } from "./recipeChart";
 
@@ -18,26 +20,10 @@ export function RecipesWindow({ first, onClose }: RecipesWindowProps) {
   const product = path.at(-1)!;
   const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => {
-    dialog.current?.showModal();
-  }, []);
-  useEffect(() => {
     dialog.current?.querySelector('[aria-pressed="true"]')?.scrollIntoView({ block: "nearest" });
   }, [product]);
   return (
-    <dialog
-      ref={dialog}
-      className="recipes"
-      aria-label="Recipes"
-      onClose={onClose}
-      // Keys must not change the factory behind it.
-      onKeyDown={(event) => event.stopPropagation()}
-    >
-      <header>
-        <strong>Recipes</strong>
-        <button type="button" aria-label="Close recipes" onClick={onClose}>
-          ✕
-        </button>
-      </header>
+    <Dialog ref={dialog} title="Recipes" onClose={onClose}>
       <div className="recipe-columns">
         <nav className="recipe-list" aria-label="All recipes">
           {MACHINE_IDS.map((machine) => (
@@ -49,9 +35,9 @@ export function RecipesWindow({ first, onClose }: RecipesWindowProps) {
               <ul>
                 {productsOf(machine).map((id) => (
                   <li key={id}>
-                    <button type="button" aria-pressed={id === product} onClick={() => setPath([id])}>
+                    <Button variant="quiet" wide pressed={id === product} onClick={() => setPath([id])}>
                       <ItemName id={id} />
-                    </button>
+                    </Button>
                   </li>
                 ))}
               </ul>
@@ -60,7 +46,7 @@ export function RecipesWindow({ first, onClose }: RecipesWindowProps) {
         </nav>
         <RecipeDetail key={product} path={path} onGo={setPath} />
       </div>
-    </dialog>
+    </Dialog>
   );
 }
 
@@ -97,9 +83,9 @@ const RecipeDetail = memo(function RecipeDetail({ path, onGo }: RecipeDetailProp
         <ol ref={crumbs} className="recipe-path">
           {path.slice(0, -1).map((item) => (
             <li key={item}>
-              <button type="button" onClick={() => choose(item)}>
+              <Button onClick={() => choose(item)}>
                 <ItemName id={item} />
-              </button>
+              </Button>
             </li>
           ))}
           <li aria-current="page">
@@ -111,9 +97,9 @@ const RecipeDetail = memo(function RecipeDetail({ path, onGo }: RecipeDetailProp
       <section className="recipe-uses" aria-label="Used to make">
         <h3>Used to make</h3>
         {uses.map((item) => (
-          <button key={item} type="button" onClick={() => choose(item)}>
+          <Button key={item} onClick={() => choose(item)}>
             <ItemName id={item} />
-          </button>
+          </Button>
         ))}
         {uses.length === 0 && <span className="muted">Nothing else. It can be fitted to your ship.</span>}
       </section>

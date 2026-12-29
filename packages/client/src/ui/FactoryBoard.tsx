@@ -110,7 +110,7 @@ export function FactoryBoard(props: FactoryBoardProps) {
       {(moving.length > 0 ? moving : selected).map((part) => (
         <Outline key={keyOf(part)} part={part} className={moving.length > 0 ? "floor-moving" : "floor-selected"} />
       ))}
-      {area && <rect {...area} rx="0.1" className="floor-box" />}
+      {area && <rect {...area} className="floor-box" />}
       {ghost && (
         <g className={ghost.possible ? "floor-ghost" : "floor-ghost floor-ghost-blocked"}>
           <StillParts parts={ghost.parts} around={layout} />
@@ -178,5 +178,5 @@ const keyOf = ({ kind, x, y }: Part) => `${kind}:${x}:${y}`;
 
 function Outline({ part: { kind, x, y }, className }: { part: Part; className: string }) {
   const size = sizeOf(kind);
-  return <rect x={x} y={y} width={size} height={size} rx="0.15" className={className} />;
+  return <rect x={x} y={y} width={size} height={size} className={className} />;
 }

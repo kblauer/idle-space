@@ -10,11 +10,12 @@ import {
   SYSTEMS,
   type Vec3,
 } from "@idle/shared";
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import type { Ship } from "../net/store";
 import { useSystemId } from "../scene/frame";
-import { closeMenu, select, useUi } from "./state";
-import { TargetPanel } from "./TargetPanel";
+import { Button, Segmented } from "./kit/Button";
+import { Window } from "./kit/Window";
+import { select, useUi } from "./state";
 
 /** In percent of the chart, from its top left corner. */
 interface Point {
@@ -23,29 +24,20 @@ interface Point {
 }
 const CENTER = 50;
 
+type Mode = "system" | "galaxy";
+const MODES = [
+  ["system", "System"],
+  ["galaxy", "Galaxy"],
+] as const;
+
 /** Opens on the current system. The galaxy is one step away. */
 export function MapView({ own, now }: { own: Ship; now: number }) {
-  const [mode, setMode] = useState<"system" | "galaxy">("system");
+  const [mode, setMode] = useState<Mode>("system");
   const system = findSystem(useSystemId())!;
-  const dialog = useRef<HTMLDivElement>(null);
-  useEffect(() => dialog.current?.focus(), []);
 
   return (
-    <div ref={dialog} className="map" role="dialog" aria-label="Map" tabIndex={-1}>
-      <header>
-        <div className="tabs">
-          <button type="button" aria-pressed={mode === "system"} onClick={() => setMode("system")}>
-            System
-          </button>
-          <button type="button" aria-pressed={mode === "galaxy"} onClick={() => setMode("galaxy")}>
-            Galaxy
-          </button>
-        </div>
-        <strong>{mode === "system" ? `${system.name} system` : "Nearby systems"}</strong>
-        <button type="button" aria-label="Close map" onClick={closeMenu}>
-          ✕
-        </button>
-      </header>
+    <Window id="map" title="Map" aside={mode === "system" ? `${system.name} system` : "Nearby systems"} fill>
+      <Segmented label="Show" options={MODES} value={mode} onChange={setMode} />
       <div className="chart-area">
         {mode === "system" ? (
           <SystemChart system={system} here={sampleFlight(own.flight, now).position} />
@@ -53,10 +45,7 @@ export function MapView({ own, now }: { own: Ship; now: number }) {
           <GalaxyChart current={system} onOpenSystem={() => setMode("system")} />
         )}
       </div>
-      <div className="map-target">
-        <TargetPanel own={own} now={now} />
-      </div>
-    </div>
+    </Window>
   );
 }
 
@@ -154,11 +143,11 @@ interface ChartButtonProps {
 function ChartButton({ at, id, name, icon, color, here, onClick }: ChartButtonProps) {
   const selected = useUi(({ selection }) => selection?.id === id);
   return (
-    <button
-      type="button"
+    <Button
+      variant="quiet"
       className={here ? "chart-item here" : "chart-item"}
       style={{ left: `${at.x}%`, top: `${at.y}%`, color }}
-      aria-pressed={selected}
+      pressed={selected}
       onClick={onClick ?? (() => select({ kind: "place", id }))}
     >
       <i className={`icon icon-${icon}`} />
@@ -166,6 +155,6 @@ function ChartButton({ at, id, name, icon, color, here, onClick }: ChartButtonPr
         {name}
         {here && <span className="muted"> (you)</span>}
       </span>
-    </button>
+    </Button>
   );
 }

@@ -15,6 +15,8 @@ import {
 } from "@idle/shared";
 import { itemsFor, nameOf } from "./factoryTools";
 import { formatCredits, formatRate } from "./format";
+import { Button } from "./kit/Button";
+import { Select } from "./kit/fields";
 import { ItemName } from "./ItemName";
 import { RecipeText } from "./RecipesWindow";
 
@@ -35,20 +37,20 @@ export function SelectionPanel({ parts, editable, onRotate, onCopy, onSave, onRe
       <div className="inspector">
         <strong>{parts.length} parts</strong>
         {editable && (
-          <button type="button" onClick={onRotate}>
+          <Button onClick={onRotate}>
             Turn
-          </button>
+          </Button>
         )}
-        <button type="button" onClick={onCopy}>
+        <Button onClick={onCopy}>
           Copy
-        </button>
-        <button type="button" onClick={onSave}>
+        </Button>
+        <Button onClick={onSave}>
           Save as blueprint
-        </button>
+        </Button>
         {editable && (
-          <button type="button" onClick={onRemove}>
+          <Button onClick={onRemove}>
             Remove
-          </button>
+          </Button>
         )}
       </div>
       <p className="muted">
@@ -84,7 +86,7 @@ export function Inspector({ part, flow, position, editable, onChoose, onRotate, 
         {items.length > 0 && (
           <label>
             {label}{" "}
-            <select
+            <Select
               aria-label={label}
               value={item ?? ""}
               disabled={!editable}
@@ -96,22 +98,22 @@ export function Inspector({ part, flow, position, editable, onChoose, onRotate, 
                   {ITEMS[id].name}
                 </option>
               ))}
-            </select>
+            </Select>
           </label>
         )}
         {editable && (
           <>
             {kind !== "crossing" && kind !== "export" && (
-              <button type="button" onClick={onRotate}>
+              <Button onClick={onRotate}>
                 Turn
-              </button>
+              </Button>
             )}
-            <button type="button" onClick={onCopy}>
+            <Button onClick={onCopy}>
               Copy
-            </button>
-            <button type="button" onClick={onRemove}>
+            </Button>
+            <Button onClick={onRemove}>
               Remove
-            </button>
+            </Button>
           </>
         )}
       </div>

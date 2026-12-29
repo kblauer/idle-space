@@ -20,11 +20,13 @@ import {
   type Turns,
   wholeUnits,
 } from "@idle/shared";
-import { type PointerEvent, useEffect, useRef, useState } from "react";
+import { type PointerEvent, useRef, useState } from "react";
 import { orders } from "../net/connection";
 import { useGame } from "../net/store";
 import { formatSpeed } from "./format";
-import { closeMenu } from "./state";
+import { Button } from "./kit/Button";
+import { Actions, Panel, Readout, Section } from "./kit/display";
+import { Window } from "./kit/Window";
 
 /** The right half of the ship's outline, from the nose to the stern. One unit is one square of the grid. */
 const HALF_OUTLINE = [
@@ -98,8 +100,6 @@ export function ShipView({ docked, now, online }: { docked?: Station; now: numbe
   const [chosen, setChosen] = useState<FittedModule | null>(null);
   const [hover, setHover] = useState<Square | null>(null);
   const columns = useRef<HTMLDivElement>(null);
-  const dialog = useRef<HTMLDivElement>(null);
-  useEffect(() => dialog.current?.focus(), []);
 
   const selected = chosen && fitting.includes(chosen) ? chosen : null;
   const stored = docked ? wholeUnits(storageAt(holdingsOf(assets, docked.id), now)) : {};
@@ -133,22 +133,18 @@ export function ShipView({ docked, now, online }: { docked?: Station; now: numbe
   const without = fitting.filter((fitted) => fitted !== selected);
 
   return (
-    <div
-      ref={dialog}
-      className="map ship-view"
-      role="dialog"
-      aria-label="Ship"
-      tabIndex={-1}
+    <Window
+      id="ship"
+      title="Ship"
+      aside="Modules"
+      fill
       onKeyDown={(event) => {
-        if (event.code === "KeyR") turn();
+        if (event.code !== "KeyR" || !hand) return;
+        // It must not steer the ship as well.
+        event.stopPropagation();
+        turn();
       }}
     >
-      <header>
-        <strong>Ship modules</strong>
-        <button type="button" aria-label="Close ship" onClick={closeMenu}>
-          ✕
-        </button>
-      </header>
       <div ref={columns} className="ship-columns">
         <ShipGrid
           fitting={others}
@@ -159,7 +155,7 @@ export function ShipView({ docked, now, online }: { docked?: Station; now: numbe
           onHover={setHover}
         />
         <div className="ship-side">
-          <section className="panel" aria-label="Module">
+          <Panel label="Module">
             {hand ? (
               <>
                 <strong>{MODULES[hand.module].name}</strong>
@@ -168,32 +164,31 @@ export function ShipView({ docked, now, online }: { docked?: Station; now: numbe
                     ? "Choose one of the bright squares."
                     : "There is no room for it this way. Rotate it, or move other modules."}
                 </p>
-                <div className="actions">
-                  <button type="button" onClick={turn}>
+                <Actions>
+                  <Button onClick={turn}>
                     Rotate
-                  </button>
-                  <button type="button" onClick={drop}>
+                  </Button>
+                  <Button onClick={drop}>
                     Put back
-                  </button>
-                </div>
+                  </Button>
+                </Actions>
               </>
             ) : selected ? (
               <>
                 <strong>{MODULES[selected.module].name}</strong>
                 <p className="muted">{describeEffects(selected.module)}</p>
                 {docked && (
-                  <div className="actions">
-                    <button
-                      type="button"
+                  <Actions>
+                    <Button
                       disabled={!online}
                       onClick={() => take({ module: selected.module, turns: selected.turns })}
                     >
                       Move
-                    </button>
-                    <button type="button" disabled={!canRefit(without)} onClick={() => orders.refit(without)}>
+                    </Button>
+                    <Button disabled={!canRefit(without)} onClick={() => orders.refit(without)}>
                       {!online || canRefit(without) ? "Remove" : "Unload cargo first"}
-                    </button>
-                  </div>
+                    </Button>
+                  </Actions>
                 )}
               </>
             ) : (
@@ -203,20 +198,18 @@ export function ShipView({ docked, now, online }: { docked?: Station; now: numbe
                   : "Dock at a station to change modules."}
               </p>
             )}
-          </section>
+          </Panel>
           <Stats stats={statsOf(fitting)} />
           {docked && (
-            <section aria-label="Stored modules">
-              <h2>In storage at {docked.name}</h2>
+            <Section title={`In storage at ${docked.name}`} label="Stored modules">
               {available.length === 0 && (
                 <p className="muted">There are no modules here. Shipyards in your factories build them.</p>
               )}
               <ul className="modules">
                 {available.map((id) => (
                   <li key={id}>
-                    <button
-                      type="button"
-                      aria-pressed={hand?.module === id && !selected}
+                    <Button
+                      pressed={hand?.module === id && !selected}
                       disabled={!online}
                       onClick={() => {
                         setChosen(null);
@@ -230,15 +223,15 @@ export function ShipView({ docked, now, online }: { docked?: Station; now: numbe
                           {describeEffects(id)} · {SLOT_NAMES[MODULES[id].slot]}
                         </span>
                       </span>
-                    </button>
+                    </Button>
                   </li>
                 ))}
               </ul>
-            </section>
+            </Section>
           )}
         </div>
       </div>
-    </div>
+    </Window>
   );
 }
 
@@ -293,7 +286,6 @@ function ShipGrid({ fitting, selected, ghost, hand, onTap, onHover }: ShipGridPr
           y={y + 0.04}
           width="0.92"
           height="0.92"
-          rx="0.08"
           className={`${SQUARE_CLASSES[kind]}${hand && placeOver(fitting, hand, { x, y }) ? " hull-free" : ""}`}
         />
       ))}
@@ -341,18 +333,11 @@ function Stats({ stats }: { stats: ShipStats }) {
     ["Firepower", firepower],
   ] as const;
   return (
-    <section className="panel" aria-label="Performance">
-      <dl className="stats">
-        {rows.map(([name, value]) => (
-          <div key={name}>
-            <dt>{name}</dt>
-            <dd>{value}</dd>
-          </div>
-        ))}
-      </dl>
+    <Panel label="Performance">
+      <Readout rows={rows} />
       {(shield > 0 || firepower > 0) && (
         <p className="muted">Shields and weapons have no use yet, because nothing can attack ships so far.</p>
       )}
-    </section>
+    </Panel>
   );
 }
