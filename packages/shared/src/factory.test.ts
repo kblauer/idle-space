@@ -3,6 +3,7 @@ import {
   type Assets,
   buyFactory,
   type Cargo,
+  chooseRecipes,
   createRandom,
   designFactory,
   type Direction,
@@ -13,9 +14,11 @@ import {
   floorSquaresOf,
   type Holdings,
   inputsOf,
+  isMachine,
   ITEM_IDS,
   type ItemId,
   ITEMS,
+  type Layout,
   layoutPrice,
   loadCargo,
   NO_ASSETS,
@@ -189,6 +192,70 @@ describe("the flow through a factory", () => {
   it("does not let storage go straight back into the storage", () => {
     const factory = check(part("import", 0, 0, 0, "ferrite"), ...belts(1, 0, 18), part("export", 19, 0));
     expect(solveFlow([factory], isStocked).net).toEqual({});
+  });
+});
+
+describe("the sides of a machine", () => {
+  /** The way from the smelter to the storage. */
+  const rest = [part("smelter", 5, 1, 0, "steel"), ...belts(7, 1, 12), part("export", 19, 1)];
+
+  it("take inputs along the whole back, and nothing from elsewhere", () => {
+    const net = (...supply: Part[]) => solveFlow([check(...supply, ...rest)], isStocked).net;
+    for (const y of [1, 2]) {
+      expect(net(part("import", 0, y, 0, "ferrite"), ...belts(1, y, 4))).toEqual({ ferrite: -12, steel: 6 });
+    }
+    expect(net(part("import", 5, 0, 1, "ferrite"))).toEqual({});
+  });
+
+  it("share the product between all belts at the front", () => {
+    const factory = check(
+      part("import", 0, 0, 0, "ferrite"),
+      part("smelter", 1, 0, 0, "steel"),
+      ...belts(3, 0, 16),
+      part("export", 19, 0),
+      ...belts(3, 1, 16),
+      part("export", 19, 1),
+    );
+    const { net, factories } = solveFlow([factory], isStocked);
+    expect(net).toEqual({ ferrite: -12, steel: 6 });
+    expect(factories[0]!.parts[2]).toEqual({ steel: 3 });
+  });
+});
+
+describe("what arrives", () => {
+  it("fills belts that lead nowhere, unless the storage is empty", () => {
+    const factory = check(
+      part("import", 0, 0, 0, "ferrite"),
+      part("belt", 1, 0),
+      part("smelter", 2, 0, 0, "steel"),
+      part("belt", 4, 1),
+    );
+    const contents = (isEmpty: () => boolean) =>
+      solveFlow([factory], isEmpty).factories[0]!.arrivals.map((items) => [...items]);
+    expect(contents(isStocked)).toEqual([["ferrite"], ["ferrite"], ["ferrite"], ["steel"]]);
+    expect(contents(() => true)).toEqual([[], [], [], []]);
+  });
+
+  const itemsOf = (layout: Layout) => layout.filter(({ kind }) => isMachine(kind)).map(({ item }) => item);
+
+  it("decides what machines make, along the whole chain", () => {
+    const before = [part("import", 0, 0, 0, "silicate"), part("smelter", 2, 0), part("press", 4, 0, 0, "rod")];
+    const after = [...before, part("belt", 1, 0)];
+    expect(itemsOf(chooseRecipes(after, before))).toEqual(["silicon", "wafer"]);
+  });
+
+  it("changes a recipe only for one that uses more, and never without something new", () => {
+    const before = [
+      part("import", 0, 0, 0, "steel"),
+      part("import", 0, 2, 0, "titaniumPlate"),
+      part("belt", 1, 0),
+      part("assembler", 2, 0),
+    ];
+    const first = chooseRecipes(before, before.slice(0, 2));
+    expect(itemsOf(first)).toEqual(["frame"]);
+    expect(itemsOf(chooseRecipes([...first, part("belt", 1, 2)], first))).toEqual(["armour"]);
+    const chosen = before.map((other) => (other.kind === "assembler" ? { ...other, item: "motor" as const } : other));
+    expect(chooseRecipes(chosen, before)).toBe(chosen);
   });
 });
 

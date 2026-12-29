@@ -6,7 +6,6 @@ import {
   type MachineId,
   MACHINES,
   type MachineState,
-  outletOf,
   type Part,
   type PartKind,
   sizeOf,
@@ -56,14 +55,30 @@ function Surface({ line }: { line: string }) {
   );
 }
 
-export function MovingItem({ part, track, item }: { part: Part; track: Track; item: ItemId }) {
+interface BeltItemsProps {
+  part: Part;
+  track: Track;
+  items: readonly ItemId[];
+  /** Otherwise they wait for something to take them. */
+  running: boolean;
+}
+
+/** A belt is always full, because it brings more than what is taken, or waits. */
+export function BeltItems({ part, track, items, running }: BeltItemsProps) {
   return (
     <g transform={`${place(part)} ${turn(part.direction)}`}>
-      <g className="moving-item" style={{ offsetPath: `path("${TRACKS[track]}")` }}>
-        <g transform={turn(((4 - part.direction) % 4) as Direction)}>
-          <ItemGlyph id={item} size={0.42} />
+      {[0, 1].map((half) => (
+        <g
+          key={half}
+          className={`belt-item belt-item-${half}${running ? " belt-item-moving" : ""}`}
+          style={{ offsetPath: `path("${TRACKS[track]}")` }}
+        >
+          <g transform={turn(((4 - part.direction) % 4) as Direction)}>
+            {/* Different items of a mixed belt take turns. */}
+            <ItemGlyph id={items[(part.x + part.y + half) % items.length]!} size={0.42} />
+          </g>
         </g>
-      </g>
+      ))}
     </g>
   );
 }
@@ -122,8 +137,6 @@ function Machine({ part, kind, state }: { part: Part; kind: MachineId; state?: M
   const { name, size, color } = MACHINES[kind];
   const half = size / 2 - 0.05;
   const middle = { x: x + size / 2, y: y + size / 2 };
-  // The nozzle reaches over the edge, towards the square that it fills.
-  const outlet = outletOf(part);
   const label = item ? ITEMS[item].name : name;
   const bolt = half - 0.2;
   return (
@@ -134,9 +147,9 @@ function Machine({ part, kind, state }: { part: Part; kind: MachineId; state?: M
       {[-1, 1].map((side) => (
         <circle key={side} cx={side * bolt} cy={-bolt} r="0.05" fill={color} />
       ))}
-      <g transform={`translate(${outlet.x + 0.5 - middle.x} ${outlet.y + 0.5 - middle.y}) ${turn(direction)}`}>
-        <path d="M-0.72 -0.3H-0.56L-0.46 -0.2V0.2L-0.56 0.3H-0.72z" className="machine-hull" />
-        <path d="M-0.68 -0.15 -0.52 0 -0.68 0.15z" fill={color} />
+      <g transform={turn(direction)}>
+        <MachineSide size={size} edge={-size / 2} className="machine-inlets" />
+        <MachineSide size={size} edge={size / 2} className="machine-outlets" color={color} />
       </g>
       <g transform={`translate(0 ${-0.1 * size})`}>
         {WORKINGS[kind]}
@@ -159,6 +172,29 @@ function Machine({ part, kind, state }: { part: Part; kind: MachineId; state?: M
           />
         </>
       )}
+    </g>
+  );
+}
+
+/** Inlets or outlets along a whole side, one for each square. The arrows show where items go. */
+function MachineSide(props: { size: number; edge: number; className: string; color?: string }) {
+  const { size, edge, className, color } = props;
+  // They reach a little over the edge.
+  const outer = edge + Math.sign(edge) * 0.03;
+  const inner = edge - Math.sign(edge) * 0.2;
+  const squares = Array.from({ length: size }, (_, i) => i + 0.5 - size / 2);
+  return (
+    <g className={className}>
+      {squares.map((y) => (
+        <g key={y}>
+          <rect x={Math.min(outer, inner)} y={y - 0.46} width={Math.abs(outer - inner)} height="0.92" rx="0.05" />
+          <path
+            d={`M${Math.min(outer, inner) + 0.04} ${y - 0.17}l0.15 0.17 -0.15 0.17z`}
+            className="machine-arrow"
+            fill={color}
+          />
+        </g>
+      ))}
     </g>
   );
 }

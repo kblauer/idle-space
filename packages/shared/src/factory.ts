@@ -1,3 +1,4 @@
+import type { Square } from "./fitting";
 import { isItemId, type ItemId, ITEMS, type MachineId, MACHINES } from "./items";
 import type { StationSize } from "./universe";
 
@@ -43,7 +44,7 @@ export interface Part {
   /** Its top left square. */
   x: number;
   y: number;
-  /** Where its output goes. */
+  /** Where its output goes. What machines use arrives from the opposite side. */
   direction: Direction;
   /** What an import port takes from the storage, or what a machine makes. */
   item: ItemId | null;
@@ -75,20 +76,24 @@ export function floorSquaresOf({ kind, x, y }: Part): number[] {
   return Array.from({ length: size * size }, (_, i) => squareId(x + (i % size), y + Math.floor(i / size)));
 }
 
-/** The square outside of the part that its output goes to. Machines have one outlet, near the middle of a side. */
-export function outletOf({ kind, x, y, direction }: Part): { x: number; y: number } {
+/**
+ * The squares outside of a part along one of its sides. Machines have an outlet to every square in their direction, and
+ * an inlet from every square at the opposite side.
+ */
+export function squaresBeside({ kind, x, y }: Part, side: Direction): Square[] {
   const size = sizeOf(kind);
-  const along = Math.floor((size - 1) / 2);
-  switch (direction) {
-    case 0:
-      return { x: x + size, y: y + along };
-    case 1:
-      return { x: x + size - 1 - along, y: y + size };
-    case 2:
-      return { x: x - 1, y: y + size - 1 - along };
-    case 3:
-      return { x: x + along, y: y - 1 };
-  }
+  return Array.from({ length: size }, (_, i) => {
+    switch (side) {
+      case 0:
+        return { x: x + size, y: y + i };
+      case 1:
+        return { x: x + i, y: y + size };
+      case 2:
+        return { x: x - 1, y: y + i };
+      case 3:
+        return { x: x + i, y: y - 1 };
+    }
+  });
 }
 
 function isOnFloor({ kind, x, y }: Part): boolean {

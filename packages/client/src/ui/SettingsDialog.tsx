@@ -7,6 +7,7 @@ import {
   bindingOf,
   isModifier,
   resetBindings,
+  RIGHT_CLICK,
   type Section,
   sectionOf,
   SECTIONS,
@@ -59,7 +60,11 @@ function Controls() {
     };
     addEventListener("keydown", down, options);
     // A click anywhere else cancels. The clicked button still gets its click.
-    addEventListener("pointerdown", () => setListening(null), options);
+    const press = (event: PointerEvent) => {
+      if (event.button === 2 && listening.action === "removeHovered") bind(listening.action, listening.slot, RIGHT_CLICK);
+      setListening(null);
+    };
+    addEventListener("pointerdown", press, options);
     return () => controller.abort();
   }, [listening]);
 
@@ -71,7 +76,11 @@ function Controls() {
         flight, drag to look around, and scroll or pinch to zoom.
       </p>
       {(Object.keys(SECTIONS) as Section[]).map((section) => (
-        <section key={section} aria-label={SECTIONS[section].title}>
+        <section
+          key={section}
+          aria-label={SECTIONS[section].title}
+          onContextMenu={(event) => event.preventDefault()}
+        >
           <h3>{SECTIONS[section].title}</h3>
           <div className="bindings">
             {SECTIONS[section].actions.map((action) => (

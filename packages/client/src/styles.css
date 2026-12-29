@@ -905,9 +905,22 @@ select {
   }
 }
 
-.moving-item {
+/* Two on each square. */
+.belt-item {
   offset-rotate: 0deg;
+  offset-distance: 25%;
+}
+
+.belt-item-1 {
+  offset-distance: 75%;
+}
+
+.belt-item-moving {
   animation: move-item 0.8s linear infinite;
+}
+
+.belt-item-moving.belt-item-1 {
+  animation-delay: -0.4s;
 }
 
 @keyframes move-item {
@@ -985,6 +998,26 @@ select {
   fill: #3a4767;
   stroke: #0a0f1c;
   stroke-width: 0.04;
+}
+
+.machine-inlets,
+.machine-outlets {
+  fill: #3a4767;
+  stroke: #0a0f1c;
+  stroke-width: 0.04;
+}
+
+.machine-inlets {
+  fill: #141b2b;
+  stroke: #55658a;
+}
+
+.machine-arrow {
+  stroke: none;
+}
+
+.machine-inlets .machine-arrow {
+  fill: #a9b8d6;
 }
 
 .machine-plate {
@@ -1139,10 +1172,6 @@ select {
 @media (prefers-reduced-motion: reduce) {
   .floor * {
     animation: none !important;
-  }
-
-  .moving-item {
-    offset-distance: 50%;
   }
 }
 
