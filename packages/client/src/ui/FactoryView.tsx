@@ -6,7 +6,6 @@ import {
   findPlace,
   flowWith,
   holdingsOf,
-  inputsOf,
   isMachine,
   ITEM_IDS,
   type ItemId,
@@ -19,7 +18,6 @@ import {
   type Part,
   type PartKind,
   productsOf,
-  type Recipe,
   solveFlow,
   type Square,
   type Station,
@@ -30,6 +28,7 @@ import { useEffect, useRef, useState } from "react";
 import { orders } from "../net/connection";
 import { useGame } from "../net/store";
 import { FactoryBoard } from "./FactoryBoard";
+import { PartIcon } from "./FactoryParts";
 import {
   directionOf,
   draftOf,
@@ -48,6 +47,7 @@ import {
 } from "./factoryEdit";
 import { formatCredits, formatRate } from "./format";
 import { ItemName } from "./ItemName";
+import { RecipesWindow, RecipeText } from "./RecipesWindow";
 import { useUi } from "./state";
 
 type Tool = PartKind | "select" | "erase";
@@ -103,6 +103,7 @@ export function FactoryView({ stationId, index, docked, now, online }: FactoryVi
   const [hover, setHover] = useState<Square | null>(null);
   /** What was last chosen for each kind of part. New ones start with it. */
   const [lastItems, setLastItems] = useState<Partial<Record<PartKind, ItemId>>>({});
+  const [showRecipes, setShowRecipes] = useState(false);
   const stroke = useRef<{ at: Square; previous: Direction | null; moved: boolean } | null>(null);
   const dialog = useRef<HTMLDivElement>(null);
   useEffect(() => dialog.current?.focus(), []);
@@ -189,9 +190,14 @@ export function FactoryView({ stationId, index, docked, now, online }: FactoryVi
         <strong>
           Factory {index + 1} <span className="muted">{findPlace(stationId)?.name}</span>
         </strong>
-        <button type="button" aria-label="Close factory" onClick={() => useUi.setState({ factory: null })}>
-          ✕
-        </button>
+        <div className="header-buttons">
+          <button type="button" onClick={() => setShowRecipes(true)}>
+            Recipes
+          </button>
+          <button type="button" aria-label="Close factory" onClick={() => useUi.setState({ factory: null })}>
+            ✕
+          </button>
+        </div>
       </header>
       {editable && (
         <div className="tools" role="toolbar" aria-label="Parts">
@@ -262,6 +268,12 @@ export function FactoryView({ stationId, index, docked, now, online }: FactoryVi
           )}
         </section>
       </div>
+      {showRecipes && (
+        <RecipesWindow
+          first={selected && isMachine(selected.kind) ? selected.item : null}
+          onClose={() => setShowRecipes(false)}
+        />
+      )}
     </div>
   );
 }
@@ -281,6 +293,7 @@ interface ToolButtonProps {
 function ToolButton({ id, label, price, tool, onChoose }: ToolButtonProps) {
   return (
     <button type="button" aria-label={label} aria-pressed={tool === id} onClick={() => onChoose(id)}>
+      {id !== "select" && id !== "erase" && <PartIcon kind={id} />}
       {label}
       {price !== undefined && <span className="muted"> {formatCredits(price)}</span>}
     </button>
@@ -338,31 +351,11 @@ function Inspector({ part, flow, position, editable, onChoose, onRotate, onRemov
           </>
         )}
       </div>
-      {recipe && <RecipeText recipe={recipe} product={item!} />}
+      {recipe && <RecipeText product={item!} />}
       <p className="muted" role="status">
         {isMachine(kind) ? describeMachine(kind, item, flow, position) : describeLoad(flow.parts[position] ?? {})}
       </p>
     </>
-  );
-}
-
-/** At full speed. */
-function RecipeText({ recipe, product }: { recipe: Recipe; product: ItemId }) {
-  const perMinute = 60 / recipe.seconds;
-  return (
-    <p className="recipe">
-      {inputsOf(recipe).map(([id, units]) => (
-        <span key={id}>
-          {units} <ItemName id={id} /> <span className="muted">{formatRate(units * perMinute)}</span>
-        </span>
-      ))}
-      <span>
-        → {recipe.output} <ItemName id={product} />{" "}
-        <span className="muted">
-          {formatRate(recipe.output * perMinute)}, {recipe.seconds} s each cycle
-        </span>
-      </span>
-    </p>
   );
 }
 

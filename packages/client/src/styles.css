@@ -47,14 +47,6 @@ canvas {
   clip-path: polygon(30% 0, 90% 15%, 100% 65%, 60% 100%, 10% 85%, 0 35%);
 }
 
-.icon-component {
-  border-radius: 3px;
-}
-
-.icon-module {
-  clip-path: polygon(0 0, 60% 0, 60% 40%, 100% 40%, 100% 100%, 0 100%);
-}
-
 .icon-ship {
   clip-path: polygon(50% 0, 100% 100%, 50% 72%, 0 100%);
 }
@@ -302,11 +294,38 @@ canvas {
   width: 100%;
 }
 
+.item-icon {
+  flex: none;
+  width: 18px;
+  height: 18px;
+}
+
+.glyph {
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+
+.glyph-body {
+  stroke: rgb(5 8 18 / 70%);
+  stroke-width: 0.5;
+}
+
+.glyph-lines {
+  fill: none;
+  stroke: rgb(5 8 18 / 60%);
+  stroke-width: 0.8;
+}
+
 .item,
 .sell-choice {
   display: inline-flex;
   align-items: center;
   gap: 8px;
+}
+
+/* Otherwise the icon sits on the line of the text around it. */
+.item {
+  vertical-align: bottom;
 }
 
 .sell-choice {
@@ -715,7 +734,26 @@ select {
 }
 
 .tools button {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   white-space: nowrap;
+}
+
+.part-icon {
+  flex: none;
+  width: 28px;
+  height: 28px;
+}
+
+.part-icon text {
+  display: none;
+}
+
+.header-buttons {
+  display: flex;
+  gap: 8px;
 }
 
 .floor-area {
@@ -747,6 +785,12 @@ select {
   stroke-width: 0.04;
 }
 
+.floor-rivet {
+  stroke: #222d45;
+  stroke-width: 0.07;
+  stroke-linecap: round;
+}
+
 .floor-edge {
   fill: none;
   stroke: rgb(255 180 84 / 22%);
@@ -769,52 +813,287 @@ select {
   stroke: #ff5a5a;
 }
 
-.conveyor {
+.track {
   fill: none;
-  stroke: #8fa3c4;
-  stroke-width: 0.08;
+}
+
+.track-rails {
+  stroke: #55658a;
+  stroke-width: 0.86;
+}
+
+.track-surface {
+  stroke: #1d2539;
+  stroke-width: 0.72;
+}
+
+/* Four slats on each square. */
+.track-slats {
+  stroke: #2f3b57;
+  stroke-width: 0.72;
+  stroke-dasharray: 0.05 0.2;
+}
+
+.track-arrow {
+  stroke: #56657f;
+  stroke-width: 0.07;
   stroke-linecap: round;
   stroke-linejoin: round;
 }
 
-.conveyor rect {
-  fill: #1c2740;
-  stroke: none;
+.track-running .track-arrow {
+  stroke: #6fd3ff;
 }
 
-.conveyor-import rect,
-.conveyor-export rect {
-  fill: #4a3410;
+.track-running .track-slats {
+  animation: move-track 0.8s linear infinite;
 }
 
-.conveyor-idle {
-  stroke: #56657f;
+@keyframes move-track {
+  to {
+    stroke-dashoffset: -1;
+  }
 }
 
 .moving-item {
+  offset-rotate: 0deg;
   animation: move-item 0.8s linear infinite;
 }
 
 @keyframes move-item {
+  from {
+    offset-distance: 0%;
+  }
+
   to {
-    transform: translate(var(--step-x), var(--step-y));
+    offset-distance: 100%;
   }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .moving-item {
-    animation: none;
-  }
+.cover {
+  --light: #56657f;
+  stroke-linejoin: round;
 }
 
-.machine > rect:first-child {
-  fill: #131b2e;
-  stroke-width: 0.1;
+.cover-splitter.cover-running,
+.cover-crossing.cover-running {
+  --light: #6fd3ff;
+}
+
+.cover-import.cover-running {
+  --light: #ffb454;
+}
+
+.cover-export.cover-running {
+  --light: #58d6c9;
+}
+
+.cover-body {
+  fill: #303c5a;
+  stroke: #6d7ea3;
+  stroke-width: 0.05;
+}
+
+.cover-import .cover-body {
+  fill: #4d3a1c;
+  stroke: #b5832f;
+}
+
+.cover-export .cover-body {
+  fill: #1d4a4a;
+  stroke: #37948c;
+}
+
+.cover-line {
+  fill: none;
+  stroke: var(--light);
+  stroke-width: 0.07;
+  stroke-linecap: round;
+}
+
+.cover-light {
+  fill: var(--light);
+}
+
+.cover-hazard {
+  stroke: #ffb454;
+  stroke-width: 0.08;
+  stroke-dasharray: 0.09 0.08;
+}
+
+.badge {
+  fill: #0a0f1c;
+  stroke: #45557a;
+  stroke-width: 0.03;
+}
+
+.machine-shadow {
+  fill: rgb(0 0 0 / 45%);
+}
+
+.machine-hull {
+  fill: #3a4767;
+  stroke: #0a0f1c;
+  stroke-width: 0.04;
+}
+
+.machine-plate {
+  fill: #1c2539;
+  stroke-width: 0.05;
 }
 
 .machine text {
   fill: #e8edf7;
   text-anchor: middle;
+}
+
+.workings-pit {
+  fill: #0d1220;
+}
+
+.workings-rail {
+  fill: none;
+  stroke: #55658a;
+  stroke-width: 0.07;
+}
+
+.furnace {
+  fill: #43261d;
+}
+
+.furnace-coils {
+  fill: none;
+  stroke: #7a4a38;
+  stroke-width: 0.09;
+  stroke-dasharray: 0.14 0.08;
+}
+
+.machine-running .furnace {
+  fill: #ff7a2e;
+  animation: glow 1.6s ease-in-out infinite alternate;
+}
+
+.machine-running .furnace-coils {
+  stroke: #ffb27a;
+}
+
+@keyframes glow {
+  to {
+    fill: #ffc05c;
+  }
+}
+
+.press-jaw {
+  --closed: 0.14px;
+  fill: #8c7a4a;
+  stroke: #0a0f1c;
+  stroke-width: 0.03;
+}
+
+.press-jaw-right {
+  --closed: -0.14px;
+}
+
+.machine-running .press-jaw {
+  fill: #c9a24a;
+  animation: press 1.2s ease-in infinite;
+}
+
+@keyframes press {
+  50%,
+  65% {
+    transform: translateX(var(--closed));
+  }
+}
+
+.assembler-ring {
+  fill: none;
+  stroke: #3f5b94;
+  stroke-width: 0.14;
+  stroke-dasharray: 0.2094 0.2094;
+}
+
+.machine-running .assembler-ring {
+  stroke: #5f8fe6;
+  animation: turn 8s linear infinite;
+}
+
+@keyframes turn {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.assembler-arm {
+  fill: none;
+  stroke: #a9b8d6;
+  stroke-width: 0.09;
+  stroke-linecap: round;
+}
+
+.machine-running .assembler-arm {
+  animation: reach 1s ease-in-out infinite alternate;
+}
+
+@keyframes reach {
+  from {
+    transform: translateX(0.12px);
+  }
+
+  to {
+    transform: translateX(-0.04px);
+  }
+}
+
+.assembler-joint {
+  fill: #55658a;
+  stroke: #0a0f1c;
+  stroke-width: 0.03;
+}
+
+.blueprint {
+  fill: rgb(138 111 216 / 14%);
+  stroke: #8a6fd8;
+  stroke-width: 0.05;
+  stroke-dasharray: 0.12 0.08;
+}
+
+.gantry {
+  transform: translateY(-0.9px);
+}
+
+.gantry-beam {
+  stroke: #55658a;
+  stroke-width: 0.18;
+}
+
+.gantry-light {
+  stroke: #6b5aa3;
+  stroke-width: 0.05;
+}
+
+.machine-running .gantry {
+  animation: scan 4s ease-in-out infinite alternate;
+}
+
+.machine-running .gantry-light {
+  stroke: #cbb8ff;
+}
+
+@keyframes scan {
+  to {
+    transform: translateY(0.95px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .floor * {
+    animation: none !important;
+  }
+
+  .moving-item {
+    offset-distance: 50%;
+  }
 }
 
 .activity {
@@ -849,6 +1128,161 @@ select {
   flex-wrap: wrap;
   align-items: center;
   gap: 4px 12px;
+}
+
+/* The recipes. */
+.recipes {
+  width: min(1320px, calc(100vw - 24px));
+  height: min(820px, calc(100dvh - 24px));
+  max-width: none;
+  max-height: none;
+  padding: 12px;
+  border: 1px solid #34435f;
+  border-radius: 10px;
+  background: #0e1321;
+  color: inherit;
+}
+
+.recipes[open] {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.recipes::backdrop {
+  background: rgb(5 8 18 / 70%);
+}
+
+.recipes > header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.recipe-columns {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  gap: 12px;
+}
+
+.recipe-list {
+  flex: 0 0 190px;
+  overflow-y: auto;
+}
+
+.recipe-list h2 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 10px 0 4px;
+  font-size: 14px;
+}
+
+.recipe-list h2:first-child {
+  margin-top: 0;
+}
+
+.recipe-list ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.recipe-list li button {
+  width: 100%;
+  border-color: transparent;
+  background: none;
+  text-align: left;
+}
+
+.recipe-list li button:hover {
+  background: #1a2338;
+}
+
+.recipe-list li button[aria-pressed="true"] {
+  border-color: #ffb454;
+  background: #1a2338;
+}
+
+.recipe-detail {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.recipe-detail :is(h2, p) {
+  margin: 0;
+}
+
+.recipe-detail h2 {
+  font-size: 17px;
+}
+
+.recipe-scroll {
+  flex: 1;
+  min-height: 0;
+  margin-top: 4px;
+  display: flex;
+  overflow: auto;
+  border-radius: 8px;
+  background: #0a0f1c;
+}
+
+.recipe-chart {
+  position: relative;
+  flex: none;
+  margin: auto;
+}
+
+.recipe-chart > svg {
+  position: absolute;
+  inset: 0;
+  font-size: 12px;
+}
+
+.recipe-line {
+  fill: none;
+  stroke-width: 2;
+  opacity: 0.75;
+}
+
+.recipe-chart text {
+  fill: #e8edf7;
+  stroke: #0a0f1c;
+  stroke-width: 3;
+  paint-order: stroke;
+  text-anchor: end;
+}
+
+.recipe-step {
+  position: absolute;
+  display: grid;
+  align-content: center;
+  gap: 1px;
+  padding: 4px 8px;
+  border: 1px solid #34435f;
+  border-left-width: 3px;
+  border-radius: 8px;
+  background: #1a2338;
+  font-size: 13px;
+  line-height: 1.25;
+  text-align: left;
+}
+
+.recipe-step .item {
+  gap: 6px;
+}
+
+.recipe-step .muted {
+  font-size: 12px;
+}
+
+.recipe-product {
+  outline: 2px solid #ffb454;
 }
 
 /* The ship's modules. */
@@ -982,6 +1416,14 @@ select {
 
   .factory-bottom {
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  .recipe-columns {
+    flex-direction: column;
+  }
+
+  .recipe-list {
+    flex: 0 0 32%;
   }
 
   .ship-columns {

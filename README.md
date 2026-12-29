@@ -81,6 +81,9 @@ built. Machines cost credits, which are paid back when they are removed.
 | Assembler | 3 × 3 | Frames, motors and circuits, and drive cores, processors and reactor cores from those |
 | Shipyard | 4 × 4 | Ship modules |
 
+**Recipes** on the factory screen lists everything that machines can make. Choosing one shows a flowchart of all its steps
+from the minerals on, with the number of machines that keep each other busy.
+
 Recipes are in `packages/shared/src/items.ts` and `modules.ts`, and `flow.ts` works out the rates. Belts carry 60 units per
 minute. Items on the same belt do not block each other: one that is not needed waits, and the others move on. Belts fill at
 once, so a new factory has its full speed from the start.

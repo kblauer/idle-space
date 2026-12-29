@@ -1,9 +1,12 @@
-import { isModuleId, type ItemId, ITEMS } from "@idle/shared";
+import { type ItemId, ITEMS } from "@idle/shared";
+import { ItemGlyph } from "./ItemGlyph";
 
 export function ItemIcon({ id }: { id: ItemId }) {
-  const { color, tier } = ITEMS[id];
-  const shape = tier === 0 ? "icon-asteroids" : isModuleId(id) ? "icon-module" : "icon-component";
-  return <i className={`icon ${shape}`} style={{ color }} />;
+  return (
+    <svg viewBox="-0.55 -0.55 1.1 1.1" className="item-icon" aria-hidden="true">
+      <ItemGlyph id={id} />
+    </svg>
+  );
 }
 
 export function ItemName({ id }: { id: ItemId }) {

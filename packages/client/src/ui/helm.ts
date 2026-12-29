@@ -104,6 +104,8 @@ export function listenToKeys(): () => void {
   const { signal } = controller;
   const down = (event: KeyboardEvent) => {
     if (event.ctrlKey || event.metaKey || event.altKey) return;
+    // The browser closes it with Escape. It may not have the focus, so it cannot keep the keys to itself.
+    if (document.querySelector("dialog:modal")) return;
     const { open, helm, factory } = useUi.getState();
     if (event.code === "Escape") {
       useUi.setState(factory ? { factory: null } : open ? { open: null } : { selection: null });
