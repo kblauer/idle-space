@@ -1,11 +1,12 @@
 import { distance, normalize, type Planet, type PlanetType, scale } from "@idle/shared";
 import { useFrame, useThree } from "@react-three/fiber";
-import { useEffect, useMemo, useRef, useState } from "react";
-import { AdditiveBlending, BackSide, Color, type ShaderMaterial, SphereGeometry, Texture, Vector3 } from "three";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { AdditiveBlending, BackSide, Color, type Group, type ShaderMaterial, SphereGeometry, Texture, Vector3 } from "three";
 import { At } from "./At";
-import { bakeSphereMap, seedOf } from "./bake";
+import { bakeSphereMap, prepareBake, seedOf } from "./bake";
 import { frame } from "./frame";
 import { ATMOSPHERE_FRAGMENT, CLOUD_SHADER, PLANET_FRAGMENT, SPHERE_VERTEX, surfaceShader } from "./planetShaders";
+import { prepare } from "./prepare";
 import { selectable } from "./select";
 
 const SPHERE = new SphereGeometry(1, 192, 96);
@@ -32,17 +33,17 @@ const LOOKS: Record<PlanetType, Look> = {
 
 export function PlanetMesh({ planet, sunColor }: { planet: Planet; sunColor: string }) {
   const [visible, setVisible] = useState(false);
+  const [ready, setReady] = useState(false);
+  const shown = visible && ready;
   useFrame(() => {
     const size = planet.radius / distance(planet.position, frame.own.position);
     // Textures are kept until the planet is clearly out of sight.
     const next = size > (visible ? MIN_VISIBLE / 2 : MIN_VISIBLE);
     if (next !== visible) setVisible(next);
   });
-  return visible && <VisiblePlanet planet={planet} sunColor={sunColor} />;
-}
 
-function VisiblePlanet({ planet, sunColor }: { planet: Planet; sunColor: string }) {
-  const gl = useThree((state) => state.gl);
+  const { gl, camera, scene } = useThree();
+  const group = useRef<Group>(null);
   const ground = useRef<ShaderMaterial>(null);
   const air = useRef<ShaderMaterial>(null);
   const look = LOOKS[planet.type];
@@ -81,7 +82,22 @@ function VisiblePlanet({ planet, sunColor }: { planet: Planet; sunColor: string 
     };
   }, [planet, sunColor, look]);
 
+  // Starts on arrival in the system, long before most planets come into view.
   useEffect(() => {
+    let mounted = true;
+    void Promise.all([
+      prepareBake(gl, surfaceShader(planet.type)),
+      look.cloudiness && prepareBake(gl, CLOUD_SHADER),
+      prepare(gl, group.current!, camera, scene),
+    ]).then(() => mounted && setReady(true));
+    return () => {
+      mounted = false;
+    };
+  }, [gl, camera, scene, planet, look]);
+
+  // Before the first frame that shows the planet.
+  useLayoutEffect(() => {
+    if (!shown) return;
     const seed = seedOf(planet.id);
     const surface = bakeSphereMap(gl, surfaceShader(planet.type), planet.color, seed);
     const clouds = look.cloudiness ? bakeSphereMap(gl, CLOUD_SHADER, planet.color, seed) : null;
@@ -92,10 +108,10 @@ function VisiblePlanet({ planet, sunColor }: { planet: Planet; sunColor: string 
       surface.dispose();
       clouds?.dispose();
     };
-  }, [gl, planet, look]);
+  }, [gl, planet, look, shown]);
 
   useFrame(({ camera }) => {
-    if (!ground.current || !air.current) return;
+    if (!shown || !ground.current || !air.current) return;
     ground.current.uniforms.cloudShift!.value = (frame.now / 6e6) % 1;
     const { x, y, z } = planet.position;
     const own = frame.own.position;
@@ -107,12 +123,14 @@ function VisiblePlanet({ planet, sunColor }: { planet: Planet; sunColor: string 
 
   return (
     <At position={planet.position}>
-      <mesh geometry={SPHERE} scale={planet.radius} {...selectable({ kind: "place", id: planet.id })}>
-        <shaderMaterial ref={ground} args={[groundArgs]} />
-      </mesh>
-      <mesh geometry={SPHERE} scale={planet.radius * look.reach}>
-        <shaderMaterial ref={air} args={[airArgs]} />
-      </mesh>
+      <group ref={group} visible={shown}>
+        <mesh geometry={SPHERE} scale={planet.radius} {...(shown ? selectable({ kind: "place", id: planet.id }) : {})}>
+          <shaderMaterial ref={ground} args={[groundArgs]} />
+        </mesh>
+        <mesh geometry={SPHERE} scale={planet.radius * look.reach}>
+          <shaderMaterial ref={air} args={[airArgs]} />
+        </mesh>
+      </group>
     </At>
   );
 }

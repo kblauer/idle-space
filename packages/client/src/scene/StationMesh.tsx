@@ -1,10 +1,11 @@
 import { centreOf, distance, fromStation, type StarSystem, type Station } from "@idle/shared";
-import { useFrame } from "@react-three/fiber";
+import { useFrame, useThree } from "@react-three/fiber";
 import { useEffect, useMemo, useRef } from "react";
 import { AdditiveBlending, DoubleSide, type Group, type PointLight } from "three";
 import { At } from "./At";
 import { frame } from "./frame";
 import { buildBlocks } from "./geometry";
+import { prepare } from "./prepare";
 import { selectable } from "./select";
 import { STATION_TILE, stationBlocks } from "./stationModel";
 import { materialsOf } from "./surfaces";
@@ -13,7 +14,9 @@ import { materialsOf } from "./surfaces";
 const MAX_DISTANCE = 1_600;
 
 export function StationMesh({ station }: { station: Station }) {
+  const { gl, camera, scene } = useThree();
   const group = useRef<Group>(null);
+  const ready = useRef(false);
   const { hull, lights } = useMemo(() => {
     const blocks = stationBlocks(station.layout);
     return { hull: buildBlocks(blocks.hull, STATION_TILE), lights: buildBlocks(blocks.lights, STATION_TILE) };
@@ -25,9 +28,19 @@ export function StationMesh({ station }: { station: Station }) {
     },
     [hull, lights],
   );
+  useEffect(() => {
+    let mounted = true;
+    void prepare(gl, group.current!, camera, scene).then(() => {
+      if (mounted) ready.current = true;
+    });
+    return () => {
+      mounted = false;
+      ready.current = false;
+    };
+  }, [gl, camera, scene, hull]);
   useFrame(() => {
     if (!group.current) return;
-    group.current.visible = distance(station.position, frame.own.position) < MAX_DISTANCE * station.radius;
+    group.current.visible = ready.current && distance(station.position, frame.own.position) < MAX_DISTANCE * station.radius;
   });
 
   const { entry } = station.layout;
