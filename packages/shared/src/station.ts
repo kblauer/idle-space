@@ -1,4 +1,5 @@
 import { type DeployedMiner, minerIncome } from "./autoMiners";
+import { freightIn } from "./contracts";
 import { FACTORY_LIMITS, type Factory, factoryPrice, layoutPrice, type Part } from "./factory";
 import { type FittedModule, modulesIn, statsOf } from "./fitting";
 import { canDock } from "./flight";
@@ -136,7 +137,7 @@ export function loadCargo(assets: Assets, stationId: string, moved: Cargo, now: 
   const stopped = stopMining(assets, now);
   const storage = takeCargo(storageAt(holdingsOf(assets, stationId), now), moved);
   const cargo = addCargo(stopped.cargo, moved);
-  if (!storage || unitsIn(cargo) > statsOf(assets).hold) return null;
+  if (!storage || unitsIn(cargo) + freightIn(assets) > statsOf(assets).hold) return null;
   return updateHoldings({ ...stopped, cargo }, stationId, now, { storage });
 }
 
@@ -160,7 +161,7 @@ export function refitShip(
   const stopped = stopMining(assets, now);
   const available = addCargo(storageAt(holdingsOf(assets, stationId), now), modulesIn(assets.fitting));
   const storage = takeCargo(available, modulesIn(fitting));
-  if (!storage || unitsIn(stopped.cargo) > statsOf({ ...stopped, fitting }).hold) return null;
+  if (!storage || unitsIn(stopped.cargo) + freightIn(assets) > statsOf({ ...stopped, fitting }).hold) return null;
   return updateHoldings({ ...stopped, fitting }, stationId, now, { storage });
 }
 
@@ -172,7 +173,7 @@ export function tradeShip(assets: Assets, station: Station, ship: ShipId, now: n
   const stopped = stopMining(assets, now);
   const credits = assets.credits + SHIPS[assets.ship].price - SHIPS[ship].price;
   if (ship === assets.ship || credits < 0 || !canDock(station, SHIPS[ship].size)) return null;
-  if (unitsIn(stopped.cargo) > SHIPS[ship].hold) return null;
+  if (unitsIn(stopped.cargo) + freightIn(assets) > SHIPS[ship].hold) return null;
   const storage = addCargo(storageAt(holdingsOf(assets, station.id), now), modulesIn(assets.fitting));
   return updateHoldings({ ...stopped, credits, ship, fitting: [] }, station.id, now, { storage });
 }

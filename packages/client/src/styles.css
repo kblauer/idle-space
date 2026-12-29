@@ -31,6 +31,14 @@ canvas {
   clip-path: polygon(50% 0, 100% 100%, 50% 72%, 0 100%);
 }
 
+/* Crossed blades. */
+.icon-site {
+  width: 14px;
+  height: 14px;
+  color: var(--alarm);
+  clip-path: polygon(0 0, 22% 0, 50% 36%, 78% 0, 100% 0, 64% 50%, 100% 100%, 78% 100%, 50% 64%, 22% 100%, 0 100%, 36% 50%);
+}
+
 .markers {
   position: fixed;
   inset: 0;
@@ -81,6 +89,45 @@ canvas {
 
 .marker-crowded:not(:hover, :focus-visible, [aria-pressed="true"]) .marker-text {
   display: none;
+}
+
+/* Brackets around an enemy, with its health on top. */
+.enemy-marker {
+  color: #ff8a78;
+  --bracket: currentcolor;
+  background:
+    linear-gradient(var(--bracket) 0 0) 0 0 / 8px 1px,
+    linear-gradient(var(--bracket) 0 0) 0 0 / 1px 8px,
+    linear-gradient(var(--bracket) 0 0) 100% 0 / 8px 1px,
+    linear-gradient(var(--bracket) 0 0) 100% 0 / 1px 8px,
+    linear-gradient(var(--bracket) 0 0) 0 100% / 8px 1px,
+    linear-gradient(var(--bracket) 0 0) 0 100% / 1px 8px,
+    linear-gradient(var(--bracket) 0 0) 100% 100% / 8px 1px,
+    linear-gradient(var(--bracket) 0 0) 100% 100% / 1px 8px;
+  background-repeat: no-repeat;
+}
+
+.enemy-marker .marker-text {
+  top: 46px;
+}
+
+.enemy-health {
+  position: absolute;
+  top: -8px;
+  left: 0;
+  width: 100%;
+  height: 4px;
+  background: rgb(4 7 11 / 80%);
+}
+
+.enemy-health i {
+  display: block;
+  height: 100%;
+  background: currentcolor;
+}
+
+.enemy-charging:not([aria-pressed="true"]) {
+  color: #fff;
 }
 
 /* The HUD covers the scene but only its panels take input. */
@@ -492,6 +539,131 @@ canvas {
   border: 0;
   border-radius: 0;
   background: var(--signal);
+}
+
+/* A fight. */
+.battle-alarm {
+  border-color: var(--alarm);
+}
+
+.battle-warning {
+  color: var(--alarm);
+  font: 600 14px/1.4 var(--mono);
+}
+
+.battle-text {
+  margin: 4px 0 0;
+}
+
+.battle-bars {
+  display: flex;
+  gap: 12px;
+  margin-top: 4px;
+}
+
+.battle-bars > div {
+  flex: 1;
+  min-width: 0;
+}
+
+.battle-bars .meter {
+  height: 10px;
+  margin: 2px 0 6px;
+}
+
+.abilities {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.ability {
+  position: relative;
+  padding: 6px 4px;
+  overflow: hidden;
+}
+
+/* How long it takes until it can be used again. */
+.ability-wait {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  height: 3px;
+  background: var(--dim);
+}
+
+.btn.ability-active:disabled {
+  border-color: var(--signal);
+  color: var(--signal);
+  opacity: 1;
+}
+
+.ability-urged:not(:disabled) {
+  border-color: var(--alarm);
+  box-shadow: inset 0 0 0 1px var(--alarm);
+}
+
+/* Contracts. */
+.contracts {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+
+.contract {
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  background: var(--well);
+}
+
+.contract > :is(.btn, p) {
+  margin: 8px 0 0;
+}
+
+.contract-title {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 4px;
+}
+
+.contract-reward {
+  color: var(--signal);
+  font-family: var(--mono);
+}
+
+.contracts-timer {
+  margin: 14px 0 10px;
+}
+
+.threat {
+  display: inline-flex;
+  gap: 3px;
+}
+
+.threat i {
+  width: 9px;
+  height: 12px;
+  background: var(--line);
+}
+
+.threat .threat-on {
+  background: var(--alarm);
+}
+
+.outlook-easy {
+  color: #58d68d;
+}
+
+.outlook-risky,
+.outlook-skill {
+  color: var(--signal);
+}
+
+.outlook-hopeless {
+  color: var(--alarm);
 }
 
 /* Covers everything, as the factory floor does. */

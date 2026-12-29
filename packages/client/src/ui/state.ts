@@ -1,8 +1,8 @@
 import { create } from "zustand";
 
-/** A place in any system (stars stand for whole systems), another pilot's ship, or an asteroid. */
+/** A place in any system (stars stand for whole systems), another pilot's ship, an asteroid, or the site of a contract. */
 export interface Selection {
-  kind: "place" | "ship" | "rock";
+  kind: "place" | "ship" | "rock" | "site";
   id: string;
 }
 

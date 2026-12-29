@@ -9,6 +9,7 @@ const ICONS: Record<WindowId, ReactNode> = {
   cargo: <path d="m12 3 8 4.5v9L12 21l-8-4.5v-9zM4 7.5l8 4.5 8-4.5M12 12v9" />,
   sell: <path d="M12 3v18M16.5 7.5c-1-1.3-2.5-2-4.5-2-2.5 0-4.5 1.2-4.5 3.2 0 4.3 9 2.3 9 6.6 0 2-2 3.2-4.5 3.2-2 0-3.7-.8-4.7-2.2" />,
   station: <path d="M4 20V9l5 3V9l5 3V4h5v16zM8 16h2M13 16h2" />,
+  contracts: <path d="M6 3h9l4 4v14H6zM15 3v4h4M9 11h7M9 14.5h7M9 18h4" />,
   ship: <path d="M12 2.5 14.5 8v4l6 3.5v3l-6-1.5V20l-2.5 1.5L9.5 20v-3l-6 1.5v-3l6-3.5V8z" />,
   pilots: <path d="M9 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7M2.5 20c0-3.6 2.9-6 6.5-6s6.5 2.4 6.5 6M16 4.3a3.5 3.5 0 0 1 0 6.4M18 14.3c2.1.8 3.5 2.8 3.5 5.7" />,
   settings: <path d="M4 7h9M17 7h3M4 17h3M11 17h9M15 4.5v5M9 14.5v5" />,
@@ -47,6 +48,7 @@ export function Menu({ name, credits, pilotsOnline, docked, mayDebug }: MenuProp
       <MenuButton item="cargo" label="Cargo" />
       <MenuButton item="sell" label="Sell" hint={docked ? undefined : "Sell (at stations only)"} disabled={!docked} />
       <MenuButton item="station" label="Station" hint="Station storage and factories" />
+      <MenuButton item="contracts" label="Contracts" />
       <MenuButton item="ship" label="Ship" hint="Ship modules" />
       <MenuButton item="pilots" label="Pilots" />
       <MenuButton item="settings" label="Settings" />

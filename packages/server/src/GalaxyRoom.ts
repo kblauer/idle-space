@@ -1,18 +1,24 @@
 import { type AuthContext, type Client, Room, ServerError } from "@colyseus/core";
 import {
+  abandonContract,
+  acceptContract,
   type Assets,
   type BlueprintList,
   type BlueprintResult,
   buyFactory,
   cancelLaunch,
   CLOSE_REPLACED,
+  commandBattle,
   debug,
   designFactory,
   dockedAt,
+  endBattle,
+  engageEnemies,
   findPlace,
   findRock,
   fireMiner,
   type Flight,
+  isFighting,
   isShipId,
   leaveWork,
   loadCargo,
@@ -48,6 +54,7 @@ import {
   storeCargo,
   switchFactory,
   tradeShip,
+  turnInContract,
   type Welcome,
 } from "@idle/shared";
 import type { Auth, User } from "./auth";
@@ -123,7 +130,8 @@ export class GalaxyRoom extends Room<{ state: GalaxyState }> {
     });
     this.onFlightOrder(MSG.helm, ({ flight, assets }, now, payload) => {
       const order = parseHelmOrder(payload);
-      return order ? planHelm(flight, order.heading, order.throttle, now, statsOf(assets)) : null;
+      // Letting go of the fight takes a clearer order than touching a steering key.
+      return order && !isFighting(assets.contracts.battle, now) ? planHelm(flight, order.heading, order.throttle, now, statsOf(assets)) : null;
     });
     this.onFlightOrder(MSG.stop, ({ flight, assets }, now) => {
       const { arrived, heading } = sampleFlight(flight, now);
@@ -135,7 +143,7 @@ export class GalaxyRoom extends Room<{ state: GalaxyState }> {
     this.onOrder(MSG.mine, ({ flight, assets }, now, rockId) => {
       const rock = findRock(rockId);
       const plan = rock && planMining(flight, rock, now, statsOf(assets));
-      const next = plan && startMining(cancelLaunch(assets, now), rock, plan.startAt, now);
+      const next = plan && startMining(endBattle(cancelLaunch(assets, now), now), rock, plan.startAt, now);
       return next ? { flight: plan.flight, assets: next } : null;
     });
     this.onOrder(MSG.fireMiner, ({ flight, assets }, now, payload) => {
@@ -152,6 +160,17 @@ export class GalaxyRoom extends Room<{ state: GalaxyState }> {
       const order = mayDebug && parseDebugOrder(payload);
       return order ? debug(order, id, assets, now, this.flightsWithout(id)) : null;
     });
+    this.onOrder(MSG.engage, ({ id, flight, assets }, now, contractId) => engageEnemies(assets, flight, id, contractId, now));
+    this.onOrder(MSG.battle, ({ assets }, now, order) => {
+      const battle = commandBattle(assets.contracts.battle, order, now);
+      return battle && { assets: { ...assets, contracts: { ...assets.contracts, battle } } };
+    });
+    this.onOrder(MSG.abandonContract, ({ assets }, _now, contractId) => {
+      const next = abandonContract(assets, contractId);
+      return next && { assets: next };
+    });
+    this.onStationOrder(MSG.acceptContract, ({ assets }, station, now, id) => acceptContract(assets, station, id, now));
+    this.onStationOrder(MSG.turnInContract, ({ assets }, station, _now, id) => turnInContract(assets, station, id));
     this.onStationOrder(MSG.sell, ({ assets }, _station, now, payload) => {
       const cargo = parseCargo(payload);
       return cargo ? sellCargo(assets, cargo, now) : null;
@@ -246,8 +265,8 @@ export class GalaxyRoom extends Room<{ state: GalaxyState }> {
     client.userData = { playerId: player.id };
     let pilot = this.pilots.get(player.id);
     if (!pilot) {
-      const { id, name, credits, cargo, mining, ship, fitting, stations, revision } = player;
-      const assets: Assets = { credits, cargo, mining, ship, fitting, stations };
+      const { id, name, credits, cargo, mining, ship, fitting, stations, contracts, revision } = player;
+      const assets: Assets = { credits, cargo, mining, ship, fitting, stations, contracts };
       const { size } = statsOf(assets);
       const flight = player.flight ?? parkedAt(findPlace(START_STATION_ID)!, id, now, size, this.flightsWithout(id));
       pilot = { id, name, flight, assets, revision, client: null, helmSavedAt: 0, designedAt: 0, mayDebug };
@@ -303,6 +322,7 @@ export class GalaxyRoom extends Room<{ state: GalaxyState }> {
       mining: JSON.stringify(pilot.assets.mining),
       model: pilot.assets.ship,
       mounts: JSON.stringify(mountedModules(pilot.assets.fitting)),
+      battle: JSON.stringify(pilot.assets.contracts.battle),
     };
     if (ship) Object.assign(ship, synced);
     else this.state.ships.set(pilot.id, new ShipState(synced));

@@ -1,11 +1,14 @@
 import {
   AU,
+  type Battle,
+  battleAt,
   dockedAt,
   findPlace,
   findRock,
   findSystem,
   type Flight,
   isMining,
+  isOpenEnded,
   KM,
   MINERALS,
   type MiningJob,
@@ -45,7 +48,18 @@ export function formatRate(perMinute: number): string {
   return `${perMinute.toLocaleString("en", { maximumFractionDigits: 2 })}/min`;
 }
 
-export function describeShip({ flight, mining }: { flight: Flight; mining: MiningJob | null }, now: number): string {
+interface Doing {
+  flight: Flight;
+  mining: MiningJob | null;
+  battle: Battle | null;
+}
+
+export function describeShip({ flight, mining, battle }: Doing, now: number): string {
+  if (battle) {
+    if (now < battle.startAt) return "On the way to a fight";
+    const { result } = battleAt(battle, now);
+    return result ? "Circling after a fight" : "Fighting the Riven";
+  }
   const rock = findRock(mining?.rockId);
   if (!rock || now >= mining!.endAt) return describeFlight(flight, now);
   const { name } = MINERALS[rock.mineral];
@@ -56,7 +70,7 @@ function describeFlight(flight: Flight, now: number): string {
   const { arrived, leg, systemId } = sampleFlight(flight, now);
   const place = findPlace(flight.destinationId);
   if (dockedAt(flight, now)) return `Docked at ${place!.name}`;
-  if (!arrived && leg.mode !== "helm") return place ? `En route to ${place.name}` : "Manoeuvring";
+  if (!arrived && !isOpenEnded(leg)) return place ? `En route to ${place.name}` : "Manoeuvring";
   if (place) return `${place.kind === "planet" ? "In orbit of" : "Near"} ${place.name}`;
   if (leg.mode === "helm" && leg.throttle > 0) return "Under manual control";
   return `Holding position in ${findSystem(systemId)!.name}`;

@@ -6,6 +6,7 @@ import { useGame } from "../net/store";
 import { select } from "../ui/state";
 import { AdaptiveResolution, START_RESOLUTION } from "./AdaptiveResolution";
 import { AsteroidsMesh } from "./AsteroidsMesh";
+import { BattleMesh } from "./battle/BattleMesh";
 import { ChaseCamera } from "./ChaseCamera";
 import { SOFTWARE_RENDERING } from "./device";
 import { DriveEffect } from "./DriveEffect";
@@ -47,6 +48,17 @@ export function Scene() {
         <ShipMesh key={ship.id} ship={ship} own={ship.id === playerId} />
       ))}
       {Object.values(ships).map((ship) => ship.mining && <MiningBeam key={ship.id} ship={ship} job={ship.mining} />)}
+      {Object.values(ships).map(
+        (ship) =>
+          ship.battle && (
+            <BattleMesh
+              key={`${ship.id} ${ship.battle.contractId} ${ship.battle.startAt}`}
+              ship={ship}
+              battle={ship.battle}
+              own={ship.id === playerId}
+            />
+          ),
+      )}
       {deployedMiners(assets).map((deployed) => (
         // Ids are only unique at each station.
         <MinerMesh key={`${deployed.id}:${deployed.rockId}:${deployed.launchAt}`} deployed={deployed} />

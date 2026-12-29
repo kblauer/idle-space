@@ -1,0 +1,1 @@
+ALTER TABLE "players" ADD COLUMN "contracts" jsonb DEFAULT '{"active":[],"taken":[],"battle":null,"repairedAt":0}'::jsonb NOT NULL;

@@ -43,6 +43,13 @@
       "when": 1798531363854,
       "tag": "0005_far_cardiac",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1798555718316,
+      "tag": "0006_wakeful_karnak",
+      "breakpoints": true
     }
   ]
 }

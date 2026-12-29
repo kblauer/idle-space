@@ -323,22 +323,21 @@ function ModuleShape({ fitted, selected }: { fitted: FittedModule; selected: boo
 }
 
 function Stats({ stats }: { stats: ShipStats }) {
-  const { speed, acceleration, ftl, hold, miningCycleMs, shield, firepower } = stats;
+  const { speed, acceleration, ftl, hold, miningCycleMs, shield, integrity, evasion, firepower } = stats;
   const rows = [
     ["Top speed", formatSpeed(speed)],
     ["Acceleration", `${acceleration} m/s²`],
     ["FTL and warp speed", `${Math.round(ftl * 100)}%`],
     ["Hold", `${hold} units`],
     ["Mining", `${(60_000 / miningCycleMs).toFixed(1)} units/min`],
+    ["Hull", integrity],
     ["Shield", shield],
+    ["Evasion", `${Math.round(evasion * 100)}%`],
     ["Firepower", firepower],
   ] as const;
   return (
     <Panel label="Performance">
       <Readout rows={rows} />
-      {(shield > 0 || firepower > 0) && (
-        <p className="muted">Shields and weapons have no use yet, because nothing can attack ships so far.</p>
-      )}
     </Panel>
   );
 }

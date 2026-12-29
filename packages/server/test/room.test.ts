@@ -16,6 +16,7 @@ import {
   MINING_CYCLE_MS,
   MSG,
   NO_ASSETS,
+  offersAt,
   parkedAt,
   type Part,
   type Place,
@@ -412,6 +413,87 @@ it("trades ships, and moves them to a pad of their size", async () => {
   const again = await join(cookie);
   expect(again.assets.ship).toBe("colossus");
   await again.room.leave();
+});
+
+it("accepts contracts where they are offered, and pays for them once they are done", async () => {
+  const haven = findPlace("haven") as Station;
+  const offers = offersAt(haven, Date.now());
+  const haul = offers.find((offer) => offer.kind === "haul")!;
+  const hunt = offers.find((offer) => offer.kind === "hunt")!;
+  const cookie = await newPilot();
+  const pilot = await join(cookie);
+  pilot.room.send(MSG.acceptContract, "nothing");
+  pilot.room.send(MSG.acceptContract, haul.id);
+  pilot.room.send(MSG.acceptContract, haul.id);
+  pilot.room.send(MSG.acceptContract, hunt.id);
+  pilot.room.send(MSG.turnInContract, haul.id);
+  pilot.room.send(MSG.turnInContract, hunt.id);
+  await pilot.room.request(MSG.time);
+  expect(pilot.assets.contracts.active).toEqual([haul, hunt]);
+  expect(pilot.assets.credits).toBe(0);
+  await pilot.room.leave();
+
+  const again = await join(cookie);
+  expect(again.assets.contracts.active).toEqual([haul, hunt]);
+  again.room.send(MSG.abandonContract, hunt.id);
+  await vi.waitFor(() => expect(again.assets.contracts.active).toEqual([haul]));
+  await again.room.leave();
+
+  const { active } = again.assets.contracts;
+  const there = await join(
+    await newPilot({
+      flight: parkedAt(findPlace(haul.kind === "haul" && haul.destinationId)!, "anyone", 1),
+      contracts: { ...NO_ASSETS.contracts, active },
+    }),
+  );
+  there.room.send(MSG.turnInContract, haul.id);
+  await vi.waitFor(() => expect(there.assets.credits).toBe(haul.reward));
+  expect(there.assets.contracts.active).toEqual([]);
+  await there.room.leave();
+});
+
+it("fights for a contract, takes orders meanwhile, and shows the battle to others", async () => {
+  const hunt = offersAt(findPlace("haven") as Station, Date.now()).find((offer) => offer.kind === "hunt")!;
+  if (hunt.kind !== "hunt") throw new Error("No fight");
+  const contracts = { ...NO_ASSETS.contracts, active: [hunt] };
+  const patrol = { mode: "patrol", systemId: "meridian", center: hunt.site, radius: 900, angle: 0, departAt: 1, arriveAt: 1 } as const;
+  const flight: Flight = { destinationId: null, legs: [patrol] };
+  const fighter = { integrity: 250, shield: 0, evasion: 0.25, guns: 14, weapons: [] };
+  const battle = { contractId: hunt.id, waves: hunt.waves, startAt: Date.now() - 4_000, fighter, commands: [] };
+
+  const traveller = await join(await newPilot({ contracts }));
+  traveller.room.send(MSG.engage, hunt.id);
+  await vi.waitFor(() => expect(traveller.assets.contracts.battle?.contractId).toBe(hunt.id));
+  await vi.waitFor(() => {
+    const leg = flightOf(traveller.room, traveller.playerId).legs.at(-1)!;
+    expect(leg.mode).toBe("patrol");
+    expect(traveller.assets.contracts.battle!.startAt).toBe(leg.departAt);
+  });
+
+  const pilot = await join(await newPilot({ flight, contracts: { ...contracts, battle } }));
+  pilot.room.send(MSG.battle, { kind: "brace" });
+  pilot.room.send(MSG.battle, { kind: "brace" });
+  pilot.room.send(MSG.battle, { kind: "surrender" });
+  // Steering by accident must not end the fight.
+  pilot.room.send(MSG.helm, { heading: { x: 0, y: 1, z: 0 }, throttle: 1 });
+  await vi.waitFor(() => expect(pilot.assets.contracts.battle?.commands).toMatchObject([{ kind: "brace" }]));
+  await vi.waitFor(() => {
+    const seen = JSON.parse(traveller.room.state.ships.get(pilot.playerId).battle);
+    expect(seen).toEqual(pilot.assets.contracts.battle);
+  });
+  expect(flightOf(pilot.room, pilot.playerId)).toEqual(flight);
+  pilot.room.send(MSG.stop);
+  await vi.waitFor(() => expect(pilot.assets.contracts.battle).toBeNull());
+  expect(pilot.assets.contracts.repairedAt).toBeGreaterThan(Date.now());
+  await pilot.room.leave();
+  await traveller.room.leave();
+
+  const winner = await join(
+    await newPilot({ flight, contracts: { ...contracts, battle: { ...battle, startAt: Date.now() - 900_000 } } }),
+  );
+  winner.room.send(MSG.setCourse, "haven");
+  await vi.waitFor(() => expect(winner.assets.contracts).toMatchObject({ battle: null, active: [{ cleared: true }] }));
+  await winner.room.leave();
 });
 
 it("keeps the blueprints of each pilot, up to the limit", async () => {

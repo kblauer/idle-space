@@ -2,8 +2,11 @@ import {
   cargoAt,
   dockedAt,
   findRock,
+  freightIn,
   isDriveEngaged,
+  isFighting,
   isMining,
+  isOpenEnded,
   length,
   MINERALS,
   miningCycles,
@@ -17,7 +20,9 @@ import { Fragment, type ReactNode, useEffect, useState } from "react";
 import { orders } from "../net/connection";
 import { serverNow, type Ship, useGame } from "../net/store";
 import { AccountWindow, ChooseName, SignIn } from "./Account";
+import { BattlePanel, EnemyMarkers } from "./BattlePanel";
 import { CargoWindow, SellWindow } from "./CargoWindows";
+import { ContractsWindow } from "./ContractsWindow";
 import { describeShip, formatDuration, formatSpeed } from "./format";
 import { DebugWindow } from "./DebugWindow";
 import { FactoryView } from "./FactoryView";
@@ -105,6 +110,7 @@ function Panels({ online }: { online: boolean }) {
     ),
     sell: () => <SellWindow cargo={cargo} station={station} online={online} />,
     station: () => <StationWindow cargo={cargo} docked={station} now={now} online={online} />,
+    contracts: () => <ContractsWindow own={own} docked={station} now={now} online={online} />,
     ship: () => <ShipView cargo={cargo} docked={station} now={now} online={online} />,
     pilots: () => <PilotsWindow now={now} />,
     settings: () => <SettingsDialog />,
@@ -113,6 +119,7 @@ function Panels({ online }: { online: boolean }) {
   };
   return (
     <>
+      {own.battle && <EnemyMarkers own={own} battle={own.battle} now={now} />}
       <div className="hud">
         <Menu
           name={own.name}
@@ -125,6 +132,7 @@ function Panels({ online }: { online: boolean }) {
           <div className="hud-bottom">
             {helm && online && <HelmControls />}
             <TargetPanel own={own} now={now} />
+            {own.battle && <BattlePanel own={own} battle={own.battle} now={now} online={online} />}
             <FlightPanel own={own} now={now} online={online} />
           </div>
         </div>
@@ -171,7 +179,7 @@ function MiningProgress({ job, now }: { job: MiningJob; now: number }) {
   return (
     <>
       <span className="muted">
-        Hold {unitsIn(cargoAt(assets, now))} / {statsOf(assets).hold} · full in {formatDuration(job.endAt - now)}
+        Hold {unitsIn(cargoAt(assets, now)) + freightIn(assets)} / {statsOf(assets).hold} · full in {formatDuration(job.endAt - now)}
       </span>
       <Meter tone="drive" value={miningCycles(job, now) % 1} label="Mining cycle" />
     </>
@@ -181,7 +189,8 @@ function MiningProgress({ job, now }: { job: MiningJob; now: number }) {
 function FlightPanel({ own, now, online }: { own: Ship; now: number; online: boolean }) {
   const helm = useUi((state) => state.helm);
   const { leg, velocity, progress, arrived } = sampleFlight(own.flight, now);
-  const travelling = !arrived && leg.mode !== "helm";
+  const travelling = !arrived && !isOpenEnded(leg);
+  const fighting = isFighting(own.battle, now);
   const spooling = travelling && leg.mode.startsWith("spool");
   const engaged = isDriveEngaged(own.flight, now);
   const mining = isMining(own.mining, now) ? own.mining : null;
@@ -222,6 +231,11 @@ function FlightPanel({ own, now, online }: { own: Ship; now: number; online: boo
           {travelling && (
             <Button disabled={!online} onClick={orders.stop}>
               Cancel
+            </Button>
+          )}
+          {fighting && (
+            <Button variant="danger" disabled={!online} onClick={orders.stop}>
+              Retreat
             </Button>
           )}
           {mining && (

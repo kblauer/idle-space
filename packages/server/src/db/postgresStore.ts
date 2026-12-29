@@ -14,6 +14,7 @@ const columns = {
   ship: players.ship,
   fitting: players.fitting,
   stations: players.stations,
+  contracts: players.contracts,
   revision: players.revision,
 };
 const blueprintColumns = { id: blueprints.id, name: blueprints.name, parts: blueprints.parts };

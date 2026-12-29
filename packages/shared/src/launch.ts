@@ -1,5 +1,6 @@
 import { findRock } from "./asteroids";
 import { type DeployedMiner, isMinerId, MINER_LIMIT, type MinerId, minerTravelMs } from "./autoMiners";
+import { endBattle } from "./contracts";
 import { statsOf } from "./fitting";
 import { type Flight, planMining, sampleFlight } from "./flight";
 import { addCargo } from "./items";
@@ -47,7 +48,7 @@ export function cancelLaunch(assets: Assets, now: number): Assets {
 
 /** Ends whatever the ship is doing at its current place or on its current trip, for when it goes elsewhere. */
 export function leaveWork(assets: Assets, now: number): Assets {
-  return cancelLaunch(assets.mining ? stopMining(assets, now) : assets, now);
+  return endBattle(cancelLaunch(assets.mining ? stopMining(assets, now) : assets, now), now);
 }
 
 /**

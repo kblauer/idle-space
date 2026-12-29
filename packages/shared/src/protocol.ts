@@ -36,6 +36,16 @@ export const MSG = {
   refit: "refit",
   /** Client -> server. Payload: `ShipId`. Trades the ship in for another one at the station it is docked at. */
   tradeShip: "tradeShip",
+  /** Client -> server. Payload: id of a contract that the station offers where the ship is docked. */
+  acceptContract: "acceptContract",
+  /** Client -> server. Payload: id of a finished contract. Pays the reward at the station it is paid at. */
+  turnInContract: "turnInContract",
+  /** Client -> server. Payload: id of a contract to give up. */
+  abandonContract: "abandonContract",
+  /** Client -> server. Payload: id of a contract with enemies. Flies there and fights them. */
+  engage: "engage",
+  /** Client -> server. Payload: `BattleOrder` for the battle that the ship is in. */
+  battle: "battle",
   /** Client -> server. Payload: `DebugOrder`. Ignored unless the pilot may debug. */
   debug: "debug",
   /** Client -> server. Cancels the trip and brakes, or stops mining. Ignored once a drive is engaged. */
