@@ -1,6 +1,6 @@
 import { type Rock, rockReach, rocksOf } from "./asteroids";
 import { BASE_DRIVE, type Drive } from "./fitting";
-import { berthAt, isFree, isInside, SHIP_SIZES, type ShipSize, wayIn } from "./stationLayout";
+import { berthAt, isFree, isInside, PADS, SHIP_SIZES, type ShipSize, wayIn } from "./stationLayout";
 import {
   findPlace,
   findSystem,
@@ -27,8 +27,8 @@ const WARP_RUN = 1e13;
 const HELM_RESPONSE_S = 1.2;
 const BRAKE_MS = 3_600;
 
-/** Approaching ships stop this far from each other. */
-const APPROACH_GAP = 150;
+/** Approaching ships stop this far from each other, plus their own length. */
+const APPROACH_GAP = 110;
 /** Mining works up to this far from a rock's surface. */
 const MINING_RANGE = 1_000;
 /** Distance to the surface at which the autopilot stops to mine. */
@@ -140,8 +140,8 @@ function spotAt(place: Place, shipId: string, size: ShipSize, others: readonly F
 }
 
 /**
- * Finds another berth for a docked ship if somebody took its own while the pilot was away, or if the station was
- * rebuilt. All other flights stay as they are.
+ * Finds another berth for a docked ship if somebody took its own while the pilot was away, if it is too large for it, or
+ * if the station was rebuilt. All other flights stay as they are.
  */
 export function returnToBerth(
   flight: Flight,
@@ -154,7 +154,8 @@ export function returnToBerth(
   if (!station) return flight;
   const spot = endOf(flight);
   const isTaken = berthsTaken(station, others).some((other) => distance(other, spot) < 1);
-  if (!isTaken && berthAt(station.layout, toStation(station, spot))) return flight;
+  const berth = berthAt(station.layout, toStation(station, spot));
+  if (!isTaken && berth && SHIP_SIZES.indexOf(berth.size) >= SHIP_SIZES.indexOf(size)) return flight;
   return parkedAt(station, shipId, now, size, others);
 }
 
@@ -312,8 +313,9 @@ export function planApproach(
   if (station) return planCourse(flight, shipId, station, now, drive, others);
 
   const gap = sub(plan.position, other.position);
-  if (length(gap) < 2 * APPROACH_GAP) return null;
-  plan.flyTo(add(other.position, scale(normalize(gap), APPROACH_GAP)));
+  const wanted = APPROACH_GAP + 2 * PADS[drive.size].reach;
+  if (length(gap) < 2 * wanted) return null;
+  plan.flyTo(add(other.position, scale(normalize(gap), wanted)));
   return plan.finish(null);
 }
 

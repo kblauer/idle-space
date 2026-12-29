@@ -16,6 +16,7 @@ import {
   planCourse,
   planMining,
   sampleFlight,
+  SHIPS,
   startMining,
   statsOf,
 } from "@idle/shared";
@@ -54,7 +55,7 @@ interface Situation {
 function targetOf({ kind, id }: Selection, { own, assets, ships, now }: Situation): Target | null {
   const here = sampleFlight(own.flight, now);
   const system = findSystem(here.systemId)!;
-  const drive = statsOf(assets.fitting);
+  const drive = statsOf(assets);
   const others = Object.values(ships).filter(({ id }) => id !== own.id).map(({ flight }) => flight);
   const trip = (plan: Flight | null) => ({
     action: plan ? actionOf(plan) : reasonOf(own.flight, id, now),
@@ -93,7 +94,7 @@ function targetOf({ kind, id }: Selection, { own, assets, ships, now }: Situatio
         : `In the ${findSystem(there.systemId)!.name} system`;
     return {
       name: ship.name,
-      details: `${describeShip(ship, now)} · ${away}`,
+      details: `${SHIPS[ship.model].name} · ${describeShip(ship, now)} · ${away}`,
       ...trip(planApproach(own.flight, own.id, ship.flight, now, drive, others)),
       order: () => orders.approach(id),
     };

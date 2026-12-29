@@ -11,6 +11,7 @@ const columns = {
   credits: players.credits,
   cargo: players.cargo,
   mining: players.mining,
+  ship: players.ship,
   fitting: players.fitting,
   stations: players.stations,
   revision: players.revision,

@@ -1,30 +1,7 @@
 import type { Cargo } from "./items";
 import { isModuleId, type ModuleEffects, type ModuleId, MODULES } from "./modules";
+import { type ShipId, SHIPS } from "./ships";
 import type { ShipSize } from "./stationLayout";
-
-/**
- * The squares of the starter ship from above, with its nose at the top: `#` is hull, `T` a hardpoint and `E` an engine
- * bay. Follows the outline of the model.
- */
-export const HULL = [
-  "......T......",
-  ".....#T#.....",
-  ".....###.....",
-  ".....###.....",
-  ".....###.....",
-  "T..#######..T",
-  "T..#######..T",
-  "T..#######..T",
-  "T###########T",
-  "T###########T",
-  "...#######...",
-  "...#######...",
-  "...EEE.EEE...",
-  "...EEE.EEE...",
-  "...EEE.EEE...",
-] as const;
-export const HULL_WIDTH = HULL[0].length;
-export const HULL_HEIGHT = HULL.length;
 
 /** Quarter turns clockwise. */
 export type Turns = 0 | 1 | 2 | 3;
@@ -57,8 +34,9 @@ export function squaresOf({ module, x, y, turns }: FittedModule): Square[] {
 }
 
 /** Whether the hull has room for a module there, apart from other modules in the way. */
-function suitsHull(fitted: FittedModule): boolean {
-  const kinds = squaresOf(fitted).map(({ x, y }) => HULL[y]?.[x] ?? ".");
+function suitsHull(ship: ShipId, fitted: FittedModule): boolean {
+  const { hull } = SHIPS[ship];
+  const kinds = squaresOf(fitted).map(({ x, y }) => hull[y]?.[x] ?? ".");
   switch (MODULES[fitted.module].slot) {
     case "engine":
       return kinds.every((kind) => kind === "E");
@@ -69,22 +47,22 @@ function suitsHull(fitted: FittedModule): boolean {
   }
 }
 
-export function fits(fitting: readonly FittedModule[], added: FittedModule): boolean {
-  if (!suitsHull(added)) return false;
+export function fits(ship: ShipId, fitting: readonly FittedModule[], added: FittedModule): boolean {
+  if (!suitsHull(ship, added)) return false;
   const taken = new Set(fitting.flatMap(squaresOf).map(({ x, y }) => `${x},${y}`));
   return squaresOf(added).every(({ x, y }) => !taken.has(`${x},${y}`));
 }
 
-/** Returns a fitting that is possible, or undefined. */
-export function parseFitting(value: unknown): FittedModule[] | undefined {
-  if (!Array.isArray(value) || value.length > HULL_WIDTH * HULL_HEIGHT) return undefined;
+/** Returns a fitting that is possible in this ship, or undefined. */
+export function parseFitting(ship: ShipId, value: unknown): FittedModule[] | undefined {
+  if (!Array.isArray(value) || value.length > SHIPS[ship].hull.join("").length) return undefined;
   const fitting: FittedModule[] = [];
   for (const entry of value as unknown[]) {
     const { module, x, y, turns } = (entry ?? {}) as Record<string, unknown>;
     if (!isModuleId(module) || !Number.isInteger(x) || !Number.isInteger(y)) return undefined;
     if (turns !== 0 && turns !== 1 && turns !== 2 && turns !== 3) return undefined;
     const fitted: FittedModule = { module, x: x as number, y: y as number, turns };
-    if (!fits(fitting, fitted)) return undefined;
+    if (!fits(ship, fitting, fitted)) return undefined;
     fitting.push(fitted);
   }
   return fitting;
@@ -101,6 +79,12 @@ export function mountedModules(fitting: readonly FittedModule[]): FittedModule[]
   return fitting.filter(({ module }) => MODULES[module].slot === "mount");
 }
 
+/** A ship with its modules. */
+export interface Loadout {
+  ship: ShipId;
+  fitting: readonly FittedModule[];
+}
+
 /** What decides where and how fast a ship can fly. */
 export interface Drive {
   /** Which pads it can land on. */
@@ -108,7 +92,7 @@ export interface Drive {
   /** Top speed under normal engines, in metres per second. */
   speed: number;
   acceleration: number;
-  /** How many times faster than the starter ship the FTL and warp drives spool and travel. */
+  /** How many times faster than the smallest ship the FTL and warp drives spool and travel. */
   ftl: number;
 }
 
@@ -121,22 +105,34 @@ export interface ShipStats extends Drive {
   firepower: number;
 }
 
-// The ship without any modules. So far, there is only this small one.
-export const BASE_DRIVE: Drive = { size: "small", speed: 400, acceleration: 40, ftl: 1 };
-export const HOLD_SIZE = 100;
+const { size, speed, acceleration, ftl, hold } = SHIPS.wayfarer;
+/** That of the smallest ship without any modules. */
+export const BASE_DRIVE: Drive = { size, speed, acceleration, ftl };
+export const HOLD_SIZE = hold;
 export const MINING_CYCLE_MS = 6_000;
 
-export function statsOf(fitting: readonly FittedModule[]): ShipStats {
-  const sum = (effect: keyof ModuleEffects) =>
-    fitting.reduce((total, { module }) => total + (MODULES[module].effects[effect] ?? 0), 0);
+/** What a module adds to this ship. */
+export function effectsIn(ship: ShipId, module: ModuleId): ModuleEffects {
+  const { effects } = MODULES[module];
+  const { thrust } = SHIPS[ship];
+  if (!effects.speed || !effects.acceleration) return effects;
+  const { speed, acceleration } = effects;
+  return { ...effects, speed: Math.round(speed * thrust), acceleration: Math.round(acceleration * thrust * 10) / 10 };
+}
+
+export function statsOf({ ship, fitting }: Loadout): ShipStats {
+  const type = SHIPS[ship];
+  const effects = fitting.map(({ module }) => effectsIn(ship, module));
+  const sum = (effect: keyof ModuleEffects) => effects.reduce((total, { [effect]: value = 0 }) => total + value, 0);
   return {
-    size: BASE_DRIVE.size,
-    speed: BASE_DRIVE.speed + sum("speed"),
-    acceleration: BASE_DRIVE.acceleration + sum("acceleration"),
-    ftl: BASE_DRIVE.ftl + sum("ftl"),
-    hold: HOLD_SIZE + sum("hold"),
+    size: type.size,
+    speed: type.speed + sum("speed"),
+    // Without the errors of adding fractions.
+    acceleration: Math.round((type.acceleration + sum("acceleration")) * 10) / 10,
+    ftl: type.ftl + sum("ftl"),
+    hold: type.hold + sum("hold"),
     miningCycleMs: Math.round(MINING_CYCLE_MS / (1 + sum("mining"))),
-    shield: sum("shield"),
+    shield: type.shield + sum("shield"),
     firepower: sum("firepower"),
   };
 }

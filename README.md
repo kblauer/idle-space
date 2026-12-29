@@ -38,8 +38,8 @@ PostgreSQL store tests are skipped unless `TEST_DATABASE_URL` points to a migrat
   flying works the same way: each helm order starts a new leg. Mining is stored as a rock with a start and an end.
   A factory is a network of steady rates, which only change when the storage runs out of something. Auto-miners add
   steady rates to the storage of their station.
-- **Real scale.** Positions and sizes are in metres, and a system has its star at the origin. Ships are about 36 m
-  long, stations 2 to 9 km across, and planets thousands of kilometres.
+- **Real scale.** Positions and sizes are in metres, and a system has its star at the origin. Ships are 36 to
+  160 m long, stations 2 to 9 km across, and planets thousands of kilometres.
 - **Generated worlds are seeded.** Systems, stations, asteroid belts and their rocks are random, but come out the same on
   the server and on every client. Changing how they are generated moves the places that pilots are at, and the rocks that
   they are mining. New systems go to the end of the list in `galaxy.ts`.
@@ -53,7 +53,7 @@ PostgreSQL store tests are skipped unless `TEST_DATABASE_URL` points to a migrat
 
 | Method | Used for | Behaviour |
 |---|---|---|
-| Normal engines | Up to 50 km | Steered by hand or by the autopilot, up to 400 m/s |
+| Normal engines | Up to 50 km | Steered by hand or by the autopilot, up to 240 to 400 m/s without modules |
 | FTL drive | Anywhere else in the system | Spools for 5 s, then flies straight there. Cannot be stopped |
 | Warp drive | Other systems | Spools for 12 s, then arrives at the star. Cannot be stopped |
 
@@ -73,8 +73,7 @@ changed under **Settings** and are saved in the browser.
 | Large | 30 to 50 of all sizes on several levels, in a hall about 2 km long | Citadel, disc, dockyard |
 
 Pads are small (80 m across), medium (140 m) or large (240 m). Ships use the smallest free one that they fit on, and
-cannot dock at stations where all pads are too small. So far, there are only small ships: `size` in `BASE_DRIVE` is what
-decides.
+cannot dock at stations where all pads are too small.
 
 The id of a station decides its variant and everything random about it. `packages/shared/src/stationLayout.ts` has what
 flights need to know, which are the berths and the free space around them. `packages/client/src/scene/stationModel.ts` builds
@@ -107,7 +106,7 @@ the case on the live site, everyone may debug unless `DEBUG_EMAILS` is set.
 
 Every system has one to four asteroid belts. Point at an asteroid to see its mineral, click it, and choose **Mine**. The
 autopilot flies there first if it is more than 1 km away. Each cycle of 6 s adds one unit to the hold, which has room
-for 100. Mining goes on while the pilot is offline, until the hold is full or the ship is ordered elsewhere. Every station
+for 100 in the smallest ship. Mining goes on while the pilot is offline, until the hold is full or the ship is ordered elsewhere. Every station
 buys everything under **Sell**. Minerals have fixed prices, and each production step adds 20% to the value of what goes in.
 
 ## Auto-miners
@@ -174,6 +173,21 @@ buttons or the steps of the chart shows the path so far, which leads back.
 Recipes are in `packages/shared/src/items.ts` and `modules.ts`, and `flow.ts` works out the rates. Belts carry 60 units per
 minute. Items on the same belt do not block each other: one that is not needed waits, and the others move on. Belts fill at
 once, so a new factory has its full speed from the start.
+
+## Ships
+
+| Ship | Price | Pad | Top speed | Hold | Shield | Squares for modules |
+|---|---|---|---|---|---|---|
+| Wayfarer | Every pilot begins with one | Small | 400 m/s | 100 | None | 98 |
+| Halberd | 50,000 cr | Medium | 320 m/s | 400 | 200 | 195 |
+| Colossus | 400,000 cr | Large | 240 m/s | 1,500 | 1,000 | 387 |
+
+While docked, **Ship** has a list of the others. A pilot has one ship at a time: buying another one costs the difference,
+and going back to a cheaper one pays it back. The modules stay in the station's storage. Heavier ships get less out of each
+engine module, but have more bays.
+
+Ship types are in `packages/shared/src/ships.ts`, and their models in `packages/client/src/scene/ships`. A test checks that
+each model fits on its pad and carries its weapons where its grid has hardpoints.
 
 ## Ship modules
 

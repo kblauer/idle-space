@@ -1,9 +1,11 @@
 import { type DeployedMiner, minerIncome } from "./autoMiners";
 import { FACTORY_LIMITS, type Factory, factoryPrice, layoutPrice, type Part } from "./factory";
 import { type FittedModule, modulesIn, statsOf } from "./fitting";
+import { canDock } from "./flight";
 import { solveFlow, type StationFlow } from "./flow";
 import { addCargo, type Cargo, ITEM_IDS, takeCargo, TOLERANCE, unitsIn, valueOf } from "./items";
 import { type Assets, stopMining } from "./mining";
+import { type ShipId, SHIPS } from "./ships";
 import type { Station } from "./universe";
 
 /** What a pilot owns at one station. */
@@ -105,7 +107,7 @@ export function loadCargo(assets: Assets, stationId: string, moved: Cargo, now: 
   const stopped = stopMining(assets, now);
   const storage = takeCargo(storageAt(holdingsOf(assets, stationId), now), moved);
   const cargo = addCargo(stopped.cargo, moved);
-  if (!storage || unitsIn(cargo) > statsOf(assets.fitting).hold) return null;
+  if (!storage || unitsIn(cargo) > statsOf(assets).hold) return null;
   return updateHoldings({ ...stopped, cargo }, stationId, now, { storage });
 }
 
@@ -129,6 +131,19 @@ export function refitShip(
   const stopped = stopMining(assets, now);
   const available = addCargo(storageAt(holdingsOf(assets, stationId), now), modulesIn(assets.fitting));
   const storage = takeCargo(available, modulesIn(fitting));
-  if (!storage || unitsIn(stopped.cargo) > statsOf(fitting).hold) return null;
+  if (!storage || unitsIn(stopped.cargo) > statsOf({ ...stopped, fitting }).hold) return null;
   return updateHoldings({ ...stopped, fitting }, stationId, now, { storage });
+}
+
+/**
+ * Trades the ship in for another one. Its modules go into the station's storage. Null when it is the same ship, when it
+ * would not fit on any pad here or not hold the cargo, or when the pilot cannot pay the difference.
+ */
+export function tradeShip(assets: Assets, station: Station, ship: ShipId, now: number): Assets | null {
+  const stopped = stopMining(assets, now);
+  const credits = assets.credits + SHIPS[assets.ship].price - SHIPS[ship].price;
+  if (ship === assets.ship || credits < 0 || !canDock(station, SHIPS[ship].size)) return null;
+  if (unitsIn(stopped.cargo) > SHIPS[ship].hold) return null;
+  const storage = addCargo(storageAt(holdingsOf(assets, station.id), now), modulesIn(assets.fitting));
+  return updateHoldings({ ...stopped, credits, ship, fitting: [] }, station.id, now, { storage });
 }

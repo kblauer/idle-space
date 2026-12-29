@@ -6,8 +6,6 @@ import {
   findPlace,
   fits,
   HOLD_SIZE,
-  HULL_HEIGHT,
-  HULL_WIDTH,
   MODULE_IDS,
   NO_ASSETS,
   parkedAt,
@@ -15,16 +13,22 @@ import {
   planCourse,
   planUndock,
   refitShip,
+  SHIP_IDS,
+  SHIPS,
   shapeOf,
   startMining,
+  type Station,
   statsOf,
   rocksOf,
   type AsteroidField,
+  tradeShip,
   type ModuleId,
   type Turns,
 } from "./index";
 
 const at = (module: ModuleId, x: number, y: number, turns: Turns = 0): FittedModule => ({ module, x, y, turns });
+
+const SMALL = "wayfarer";
 
 describe("the ship's grid", () => {
   it("turns shapes clockwise", () => {
@@ -44,31 +48,37 @@ describe("the ship's grid", () => {
     for (const id of MODULE_IDS) expect(shapeOf(id, 2)).toHaveLength(shapeOf(id, 0).length);
   });
 
-  it("has a place for every module", () => {
-    for (const id of MODULE_IDS) {
-      let places = 0;
-      for (let y = 0; y < HULL_HEIGHT; y++) for (let x = 0; x < HULL_WIDTH; x++) if (fits([], at(id, x, y))) places++;
-      expect(places, id).toBeGreaterThan(0);
+  it("has a place for every module, and is the same on both sides", () => {
+    for (const ship of SHIP_IDS) {
+      const { hull } = SHIPS[ship];
+      for (const row of hull) {
+        expect(row).toHaveLength(hull[0]!.length);
+        expect([...row].reverse().join("")).toBe(row);
+      }
+      for (const id of MODULE_IDS) {
+        const free = hull.some((row, y) => [...row].some((_, x) => fits(ship, [], at(id, x, y))));
+        expect(free, `${id} in ${ship}`).toBe(true);
+      }
     }
   });
 
   it("keeps engines in their bays, weapons at hardpoints, and everything else inside", () => {
-    expect(fits([], at("ionThruster", 3, 12))).toBe(true);
-    expect(fits([], at("ionThruster", 5, 5))).toBe(false);
+    expect(fits(SMALL, [], at("ionThruster", 3, 12))).toBe(true);
+    expect(fits(SMALL, [], at("ionThruster", 5, 5))).toBe(false);
     // Across both bays.
-    expect(fits([], at("ionThruster", 5, 12, 1))).toBe(false);
-    expect(fits([], at("autocannon", 0, 5))).toBe(true);
-    expect(fits([], at("autocannon", 5, 2))).toBe(false);
-    expect(fits([], at("cargoPod", 3, 5))).toBe(true);
-    expect(fits([], at("cargoPod", 3, 12))).toBe(false);
-    expect(fits([], at("cargoPod", 0, 8))).toBe(false);
+    expect(fits(SMALL, [], at("ionThruster", 5, 12, 1))).toBe(false);
+    expect(fits(SMALL, [], at("autocannon", 0, 5))).toBe(true);
+    expect(fits(SMALL, [], at("autocannon", 5, 2))).toBe(false);
+    expect(fits(SMALL, [], at("cargoPod", 3, 5))).toBe(true);
+    expect(fits(SMALL, [], at("cargoPod", 3, 12))).toBe(false);
+    expect(fits(SMALL, [], at("cargoPod", 0, 8))).toBe(false);
   });
 
   it("rejects overlaps and malformed fittings", () => {
-    expect(parseFitting([at("cargoPod", 3, 5), at("cargoPod", 5, 5)])).toHaveLength(2);
-    expect(parseFitting([at("cargoPod", 3, 5), at("cargoPod", 4, 6)])).toBeUndefined();
+    expect(parseFitting(SMALL, [at("cargoPod", 3, 5), at("cargoPod", 5, 5)])).toHaveLength(2);
+    expect(parseFitting(SMALL, [at("cargoPod", 3, 5), at("cargoPod", 4, 6)])).toBeUndefined();
     for (const fitting of [null, {}, [null], [at("steel" as ModuleId, 3, 5)], [{ ...at("cargoPod", 3, 5), turns: 4 }]]) {
-      expect(parseFitting(fitting)).toBeUndefined();
+      expect(parseFitting(SMALL, fitting)).toBeUndefined();
     }
   });
 });
@@ -82,7 +92,7 @@ describe("refitting", () => {
   it("takes modules from the storage and puts them back", () => {
     const fitted = refitShip(assets, "haven", [at("cargoPod", 3, 5)], 0)!;
     expect(fitted.stations.haven!.storage).toEqual({ cargoPod: 0.5, stripLaser: 1 });
-    expect(statsOf(fitted.fitting).hold).toBe(HOLD_SIZE + 25);
+    expect(statsOf(fitted).hold).toBe(HOLD_SIZE + 25);
     expect(refitShip(fitted, "haven", [at("cargoPod", 3, 5), at("cargoPod", 5, 5)], 0)).toBeNull();
     // Moving the same module needs no other one.
     expect(refitShip(fitted, "haven", [at("cargoPod", 5, 5)], 0)).not.toBeNull();
@@ -95,8 +105,38 @@ describe("refitting", () => {
   });
 });
 
+describe("trading ships", () => {
+  const haven = findPlace("haven") as Station;
+  const rich: Assets = { ...NO_ASSETS, credits: 60_000, fitting: [at("cargoPod", 3, 5)], cargo: { ferrite: 120 } };
+
+  it("costs the difference, and puts the modules into the storage", () => {
+    const traded = tradeShip(rich, haven, "halberd", 0)!;
+    expect(traded).toMatchObject({ credits: 10_000, ship: "halberd", fitting: [], cargo: { ferrite: 120 } });
+    expect(traded.stations.haven!.storage).toEqual({ cargoPod: 1 });
+    expect(statsOf(traded)).toMatchObject({ size: "medium", hold: 400 });
+    expect(tradeShip({ ...traded, cargo: {} }, haven, SMALL, 0)).toMatchObject({ credits: 60_000, ship: SMALL });
+    // The small one cannot hold that much.
+    expect(tradeShip(traded, haven, SMALL, 0)).toBeNull();
+  });
+
+  it("needs enough credits, another ship and a pad for it", () => {
+    expect(tradeShip(rich, haven, SMALL, 0)).toBeNull();
+    expect(tradeShip(rich, haven, "colossus", 0)).toBeNull();
+    const richer = { ...rich, credits: 1e6 };
+    expect(tradeShip(richer, haven, "colossus", 0)).not.toBeNull();
+    expect(tradeShip(richer, findPlace("perch") as Station, "colossus", 0)).toBeNull();
+    expect(tradeShip(richer, findPlace("perch") as Station, "halberd", 0)).not.toBeNull();
+  });
+
+  it("makes engines push less in heavier ships", () => {
+    const speedOf = (ship: "wayfarer" | "colossus", x: number, y: number) =>
+      statsOf({ ship, fitting: [at("titanEngine", x, y)] }).speed - SHIPS[ship].speed;
+    expect(speedOf("colossus", 2, 25)).toBeLessThan(speedOf("wayfarer", 3, 12));
+  });
+});
+
 it("makes ships faster, and mining too", () => {
-  const drive = statsOf([at("titanEngine", 3, 12), at("foldDrive", 4, 5)]);
+  const drive = statsOf({ ship: SMALL, fitting: [at("titanEngine", 3, 12), at("foldDrive", 4, 5)] });
   const docked = parkedAt(findPlace("haven")!, "a", 0);
   const duration = (legs: { arriveAt: number }[]) => legs.at(-1)!.arriveAt;
   expect(duration(planUndock(docked, 0, drive)!.legs)).toBeLessThan(duration(planUndock(docked, 0)!.legs) * 0.8);

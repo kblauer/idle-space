@@ -1,4 +1,4 @@
-import { type FittedModule, length, sampleFlight } from "@idle/shared";
+import { type FittedModule, length, sampleFlight, type ShipId } from "@idle/shared";
 import { useFrame } from "@react-three/fiber";
 import { useEffect, useMemo, useRef } from "react";
 import { type Group, MathUtils, Matrix4, Quaternion, Vector3 } from "three";
@@ -6,7 +6,7 @@ import type { Ship } from "../net/store";
 import { frame, headingOf } from "./frame";
 import { Plumes } from "./Plumes";
 import { selectable } from "./select";
-import { buildMounts, SHIP_LIGHTS, shipModel } from "./shipModel";
+import { buildMounts, DESIGNS, shipModel } from "./ships/shipModel";
 import { materialsOf } from "./surfaces";
 
 /** Ships are not drawn from further away. */
@@ -26,7 +26,8 @@ export function ShipMesh({ ship, own }: { ship: Ship; own: boolean }) {
   const group = useRef<Group>(null);
   const placed = useRef(false);
   const thrust = useRef(0);
-  const { geometry, finishes } = shipModel(own ? "#e08a2e" : "#3f7fd0");
+  const { nozzles, agility } = DESIGNS[ship.model];
+  const { body, lights } = shipModel(ship.model, own ? "#e08a2e" : "#3f7fd0");
   const mountsJson = JSON.stringify(ship.mounts);
 
   useFrame((_, delta) => {
@@ -43,7 +44,7 @@ export function ShipMesh({ ship, own }: { ship: Ship; own: boolean }) {
     right.set(-1, 0, 0).applyQuaternion(group.current.quaternion);
     const lean = placed.current ? MathUtils.clamp(heading.dot(right) * 0.9, -0.7, 0.7) : 0;
     target.setFromRotationMatrix(matrix.lookAt(heading, ORIGIN, UP)).multiply(roll.setFromAxisAngle(FORWARD, lean));
-    group.current.quaternion.slerp(target, placed.current ? 1 - Math.exp(-delta * 2.6) : 1);
+    group.current.quaternion.slerp(target, placed.current ? 1 - Math.exp(-delta * 2.6 * agility) : 1);
     placed.current = true;
 
     const spooling = !sample.arrived && sample.leg.mode.startsWith("spool");
@@ -54,19 +55,19 @@ export function ShipMesh({ ship, own }: { ship: Ship; own: boolean }) {
 
   return (
     <group ref={group} {...(own ? {} : selectable({ kind: "ship", id: ship.id }))}>
-      <mesh geometry={geometry} material={materialsOf(finishes)} />
-      <mesh geometry={SHIP_LIGHTS}>
+      <mesh geometry={body.geometry} material={materialsOf(body.finishes)} />
+      <mesh geometry={lights.geometry}>
         <meshBasicMaterial vertexColors toneMapped={false} />
       </mesh>
-      <Mounts json={mountsJson} />
-      <Plumes thrust={thrust} />
+      <Mounts ship={ship.model} json={mountsJson} />
+      <Plumes nozzles={nozzles} thrust={thrust} />
     </group>
   );
 }
 
 /** The weapons and mining lasers that are installed. Takes JSON, which only changes along with them. */
-function Mounts({ json }: { json: string }) {
-  const model = useMemo(() => buildMounts(JSON.parse(json) as FittedModule[]), [json]);
+function Mounts({ ship, json }: { ship: ShipId; json: string }) {
+  const model = useMemo(() => buildMounts(ship, JSON.parse(json) as FittedModule[]), [ship, json]);
   useEffect(
     () => () => {
       model?.body.geometry.dispose();

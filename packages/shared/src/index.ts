@@ -12,6 +12,7 @@ export * from "./mining";
 export * from "./modules";
 export * from "./protocol";
 export * from "./random";
+export * from "./ships";
 export * from "./station";
 export * from "./stationLayout";
 export * from "./universe";

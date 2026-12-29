@@ -58,7 +58,7 @@ const inMetres = (value: number) => `${Math.round(value).toLocaleString("en")} m
 const inDegrees = (radians: number) => `${((radians * 180) / Math.PI).toFixed(1)}°`;
 
 function Telemetry({ own, now }: { own: Ship; now: number }) {
-  const drive = statsOf(useGame((state) => state.assets.fitting));
+  const drive = statsOf(useGame((state) => state.assets));
   const { flight } = own;
   const { systemId, position, velocity, heading, leg, progress, arrived } = sampleFlight(flight, now);
   const system = findSystem(systemId)!;

@@ -1,0 +1,1 @@
+ALTER TABLE "players" ADD COLUMN "ship" text DEFAULT 'wayfarer' NOT NULL;

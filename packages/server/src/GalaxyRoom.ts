@@ -13,6 +13,7 @@ import {
   findRock,
   fireMiner,
   type Flight,
+  isShipId,
   leaveWork,
   loadCargo,
   mountedModules,
@@ -44,6 +45,7 @@ import {
   type Station,
   statsOf,
   storeCargo,
+  tradeShip,
   type Welcome,
 } from "@idle/shared";
 import type { Auth, User } from "./auth";
@@ -110,33 +112,39 @@ export class GalaxyRoom extends Room<{ state: GalaxyState }> {
 
     this.onFlightOrder(MSG.setCourse, ({ flight, id, assets }, now, placeId) => {
       const place = findPlace(placeId);
-      return place ? planCourse(flight, id, place, now, statsOf(assets.fitting), this.flightsWithout(id)) : null;
+      return place ? planCourse(flight, id, place, now, statsOf(assets), this.flightsWithout(id)) : null;
     });
     this.onFlightOrder(MSG.approach, ({ flight, id, assets }, now, shipId) => {
       const target = this.pilots.get(shipId as string);
       if (!target?.client || shipId === id) return null;
-      return planApproach(flight, id, target.flight, now, statsOf(assets.fitting), this.flightsWithout(id));
+      return planApproach(flight, id, target.flight, now, statsOf(assets), this.flightsWithout(id));
     });
     this.onFlightOrder(MSG.helm, ({ flight, assets }, now, payload) => {
       const order = parseHelmOrder(payload);
-      return order ? planHelm(flight, order.heading, order.throttle, now, statsOf(assets.fitting)) : null;
+      return order ? planHelm(flight, order.heading, order.throttle, now, statsOf(assets)) : null;
     });
     this.onFlightOrder(MSG.stop, ({ flight, assets }, now) => {
       const { arrived, heading } = sampleFlight(flight, now);
       if (arrived) return assets.mining && flight;
       return planHelm(flight, heading, 0, now);
     });
-    this.onFlightOrder(MSG.undock, ({ flight, assets }, now) => planUndock(flight, now, statsOf(assets.fitting)));
+    this.onFlightOrder(MSG.undock, ({ flight, assets }, now) => planUndock(flight, now, statsOf(assets)));
 
     this.onOrder(MSG.mine, ({ flight, assets }, now, rockId) => {
       const rock = findRock(rockId);
-      const plan = rock && planMining(flight, rock, now, statsOf(assets.fitting));
+      const plan = rock && planMining(flight, rock, now, statsOf(assets));
       const next = plan && startMining(cancelLaunch(assets, now), rock, plan.startAt, now);
       return next ? { flight: plan.flight, assets: next } : null;
     });
     this.onOrder(MSG.fireMiner, ({ flight, assets }, now, payload) => {
       const order = parseFireOrder(payload);
       return order ? fireMiner(assets, flight, order, now) : null;
+    });
+    this.onOrder(MSG.tradeShip, ({ id, flight, assets }, now, ship) => {
+      const station = dockedAt(flight, now);
+      const next = station && isShipId(ship) && tradeShip(assets, station, ship, now);
+      // The new ship may need another pad.
+      return next ? { flight: parkedAt(station, id, now, statsOf(next).size, this.flightsWithout(id)), assets: next } : null;
     });
     this.onOrder(MSG.debug, ({ id, assets, mayDebug }, now, payload) => {
       const order = mayDebug && parseDebugOrder(payload);
@@ -167,7 +175,7 @@ export class GalaxyRoom extends Room<{ state: GalaxyState }> {
       return order ? designFactory(pilot.assets, id, order.factory, order.layout, now) : null;
     });
     this.onStationOrder(MSG.refit, ({ assets }, { id }, now, payload) => {
-      const fitting = parseFitting(payload);
+      const fitting = parseFitting(assets.ship, payload);
       return fitting ? refitShip(assets, id, fitting, now) : null;
     });
   }
@@ -232,9 +240,9 @@ export class GalaxyRoom extends Room<{ state: GalaxyState }> {
     client.userData = { playerId: player.id };
     let pilot = this.pilots.get(player.id);
     if (!pilot) {
-      const { id, name, credits, cargo, mining, fitting, stations, revision } = player;
-      const assets: Assets = { credits, cargo, mining, fitting, stations };
-      const { size } = statsOf(fitting);
+      const { id, name, credits, cargo, mining, ship, fitting, stations, revision } = player;
+      const assets: Assets = { credits, cargo, mining, ship, fitting, stations };
+      const { size } = statsOf(assets);
       const flight = player.flight ?? parkedAt(findPlace(START_STATION_ID)!, id, now, size, this.flightsWithout(id));
       pilot = { id, name, flight, assets, revision, client: null, helmSavedAt: 0, designedAt: 0, mayDebug };
       this.pilots.set(id, pilot);
@@ -244,7 +252,7 @@ export class GalaxyRoom extends Room<{ state: GalaxyState }> {
     pilot.mayDebug = mayDebug;
     // Same pilot, newer connection: keep the live ship and hand over control.
     previous?.leave(CLOSE_REPLACED, "Connected from another tab or device");
-    const drive = statsOf(pilot.assets.fitting);
+    const drive = statsOf(pilot.assets);
     pilot.flight = returnToBerth(releaseHelm(pilot.flight, now), pilot.id, now, drive, this.flightsWithout(pilot.id));
     client.send(MSG.welcome, { playerId: pilot.id, assets: pilot.assets } satisfies Welcome);
     this.show(pilot);
@@ -287,6 +295,7 @@ export class GalaxyRoom extends Room<{ state: GalaxyState }> {
       name: pilot.name,
       flight: JSON.stringify(pilot.flight),
       mining: JSON.stringify(pilot.assets.mining),
+      model: pilot.assets.ship,
       mounts: JSON.stringify(mountedModules(pilot.assets.fitting)),
     };
     if (ship) Object.assign(ship, synced);

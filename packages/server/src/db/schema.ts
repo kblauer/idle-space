@@ -81,6 +81,7 @@ export const players = pgTable(
     credits: bigint("credits", { mode: "number" }).notNull().default(0),
     cargo: jsonb("cargo").$type<Cargo>().notNull().default({}),
     mining: jsonb("mining").$type<MiningJob>(),
+    ship: text("ship").$type<Assets["ship"]>().notNull().default("wayfarer"),
     fitting: jsonb("fitting").$type<Assets["fitting"]>().notNull().default([]),
     stations: jsonb("stations").$type<Assets["stations"]>().notNull().default({}),
     /** Grows with every save. */

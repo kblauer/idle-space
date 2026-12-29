@@ -4,6 +4,7 @@ import {
   berthAt,
   chooseBerth,
   createLayout,
+  PADS,
   type ShipSize,
   type StationLayout,
   type StationSize,
@@ -370,7 +371,9 @@ export function parkingSpot(place: Place, shipId: string, size: ShipSize, taken:
     return berth ? fromStation(place, berth.position) : place.rest;
   }
   const seed = hash(shipId);
-  return add(place.rest, polar(120 + (Math.floor(seed / 360) % 5) * 90, seed % 360, (seed % 7) * 15 - 45));
+  const spread = PADS[size].reach / PADS.small.reach;
+  const away = 120 + (Math.floor(seed / 360) % 5) * 90;
+  return add(place.rest, polar(away * spread, seed % 360, ((seed % 7) * 15 - 45) * spread));
 }
 
 /** The direction a ship faces when it waits at a place. */

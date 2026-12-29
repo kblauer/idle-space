@@ -7,6 +7,8 @@ export const ShipState = schema(
     flight: t.string(),
     /** A `MiningJob` or null as JSON. What is in the hold stays private. */
     mining: t.string(),
+    /** A `ShipId`. */
+    model: t.string(),
     /** The `mountedModules` as JSON. The rest of the fitting stays private too. */
     mounts: t.string(),
   },
