@@ -66,11 +66,15 @@ changed under **Settings** and are saved in the browser.
 
 ## Stations
 
-| Size | Berths | Variants |
+| Size | Pads | Variants |
 |---|---|---|
-| Small | 3 to 6, on platforms outside | Terrace, pier, mast |
-| Medium | About 10, in a hall | Ring, spire, cluster |
-| Large | About 30 on several levels, in a hall more than 2 km long | Citadel, disc, dockyard |
+| Small | 3 to 6 small and medium ones, on platforms outside | Terrace, pier, mast |
+| Medium | 10 to 14 of all sizes, in a hall | Ring, spire, cluster |
+| Large | 30 to 50 of all sizes on several levels, in a hall about 2 km long | Citadel, disc, dockyard |
+
+Pads are small (80 m across), medium (140 m) or large (240 m). Ships use the smallest free one that they fit on, and
+cannot dock at stations where all pads are too small. So far, there are only small ships: `size` in `BASE_DRIVE` is what
+decides.
 
 The id of a station decides its variant and everything random about it. `packages/shared/src/stationLayout.ts` has what
 flights need to know, which are the berths and the free space around them. `packages/client/src/scene/stationModel.ts` builds

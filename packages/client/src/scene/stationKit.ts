@@ -1,4 +1,4 @@
-import { type Berth, type Box, createRandom, PAD_DROP, type StationLayout, wayIn } from "@idle/shared";
+import { type Berth, type Box, createRandom, PAD_DROP, PADS, type StationLayout, wayIn } from "@idle/shared";
 import { Vector3 } from "three";
 import { along, type Block, distanceTo, type Triple } from "./geometry";
 import type { Surface } from "./surfaces";
@@ -28,8 +28,8 @@ export const RED = "#ff5a4a";
 export const GREEN = "#5aff8a";
 export const CARGO_COLORS = ["#b0573a", "#4f7a9c", "#8a8f5a", "#c49a4a", "#7c8794"] as const;
 
-/** How far the wings of a ship reach to its sides, with room to spare. */
-const SHIP_CLEARANCE = 24;
+/** Room to spare around ships. */
+const SPARE = 6;
 const FORWARD = new Vector3(0, 0, 1);
 
 type Options = Omit<Block, "size" | "at" | "color">;
@@ -59,22 +59,23 @@ export class StationKit {
   readonly palette: Palette;
   private readonly random: () => number;
   /** Points along the ways of ships, close enough to each other to leave no gaps. */
-  private readonly ways: Vector3[] = [];
+  private readonly ways: { point: Vector3; clearance: number }[] = [];
 
   constructor(readonly layout: StationLayout) {
     // Not the same numbers that the layout was made of.
     this.random = createRandom(layout.seed ^ 0x5bd1e995);
     this.palette = this.pick(PALETTES);
     const seen = new Set<string>();
-    for (const { position } of layout.berths) {
+    for (const { position, size } of layout.berths) {
+      const clearance = PADS[size].reach + SPARE;
       const way = [{ x: 0, y: 0, z: layout.gate }, ...wayIn(layout, position)].map(({ x, y, z }) => new Vector3(x, y, z));
       way.slice(1).forEach((to, i) => {
         const from = way[i]!;
         const steps = Math.ceil(from.distanceTo(to) / 12);
         for (let step = 0; step <= steps; step++) {
           const point = from.clone().lerp(to, step / steps);
-          const key = point.toArray().map(Math.round).join();
-          if (!seen.has(key)) this.ways.push(point);
+          const key = [size, ...point.toArray().map(Math.round)].join();
+          if (!seen.has(key)) this.ways.push({ point, clearance });
           seen.add(key);
         }
       });
@@ -118,9 +119,11 @@ export class StationKit {
 
   /** Adds something that nobody would miss, unless it is in the way of ships. */
   loose(block: Block): boolean {
-    const reach = Math.hypot(...block.size) + SHIP_CLEARANCE;
+    const reach = Math.hypot(...block.size);
     const at = new Vector3(...block.at);
-    const blocked = this.ways.some((p) => p.distanceTo(at) < reach && distanceTo(block, p) < SHIP_CLEARANCE);
+    const blocked = this.ways.some(
+      ({ point, clearance }) => point.distanceTo(at) < reach + clearance && distanceTo(block, point) < clearance,
+    );
     if (!blocked) this.hull.push(block);
     return !blocked;
   }
@@ -181,7 +184,7 @@ export class StationKit {
       const [cu, cv, cn] = [(u0 + u1) / 2, (v0 + v1) / 2, at + (sign * thick) / 2];
       const lit = this.chance(windows);
       // Windows look odd in between girders.
-      const detailed = this.chance(0.22);
+      const detailed = this.chance(0.16);
       const surface = detailed ? this.pick(lit ? surfaces.filter((id) => id !== "lattice") : surfaces) : calm;
       const color = detailed ? this.color() : main;
       const options = { windows: lit };
@@ -330,8 +333,11 @@ export class StationKit {
   }
 
   /** What a ship stands on, with its lights, clamps and fuel tower. */
-  pad({ position: { x, y, z }, yaw }: Berth): void {
+  pad({ position: { x, y, z }, yaw, size }: Berth): void {
     const { dark, trim, hull, glow } = this.palette;
+    const { width, reach } = PADS[size];
+    /** Relative to the small one. */
+    const scale = width / PADS.small.width;
     const top = y - PAD_DROP;
     const [sin, cos] = [Math.sin(yaw), Math.cos(yaw)];
     /** From the ship's own directions. */
@@ -341,23 +347,24 @@ export class StationKit {
       z - right * sin + ahead * cos,
     ];
     const rotate: Triple = [0, yaw, 0];
-    this.column([x, top, z], -1, 58, 58, 5, hull, "deck", { sides: 8, grain: 0.35 });
-    this.column([x, top - 1.5, z], -1, 62, 62, 3, "#ffffff", "hazard", { sides: 8, grain: 0.12 });
-    this.column([x, top - 5, z], -1, 46, 46, 9, dark, "machinery", { sides: 8, taper: [0.6, 0.6], grain: 0.4 });
+    this.column([x, top, z], -1, width, width, 5, hull, "deck", { sides: 8, grain: 0.5 * scale });
+    this.column([x, top - 1.5, z], -1, width + 5, width + 5, 3, "#ffffff", "hazard", { sides: 8, grain: 0.12 });
+    this.column([x, top - 5, z], -1, width * 0.8, width * 0.8, 9, dark, "machinery", { sides: 8, taper: [0.6, 0.6], grain: 0.4 * scale });
     for (const side of [-1, 1]) {
       for (const ahead of [-7, 4]) {
-        this.add([1.6, 2.2, 2.6], beside(side * 7.5, 1.1, ahead), trim, "paint", { rotate, grain: 0.05 });
+        const at = beside(side * reach * 0.375, 1.1, ahead * scale);
+        this.add([1.6 * scale, 2.2, 2.6 * scale], at, trim, "paint", { rotate, grain: 0.05 });
       }
       // Lines that guide the ship in.
-      this.light([0.7, 0.5, 34], beside(side * 13, 0.1, 0), glow, rotate);
-      this.light([1.4, 1.4, 1.4], beside(side * 11, 0.6, 26), GREEN, rotate);
-      this.light([1.4, 1.4, 1.4], beside(side * 11, 0.6, -26), RED, rotate);
+      this.light([0.7 * scale, 0.5, width * 0.55], beside(side * width * 0.22, 0.1, 0), glow, rotate);
+      this.light([1.4, 1.4, 1.4], beside(side * width * 0.19, 0.6, width * 0.45), GREEN, rotate);
+      this.light([1.4, 1.4, 1.4], beside(side * width * 0.19, 0.6, width * -0.45), RED, rotate);
     }
     // On the first side where it is not in the way of others.
     const first = this.pick([-1, 1]);
     const tower = (side: number): Block => ({
-      size: [4, 22, 4],
-      at: beside(side * 24, 9, -20),
+      size: [4 * scale, 22 * scale, 4 * scale],
+      at: beside(side * width * 0.41, 9 * scale, width * -0.35),
       color: dark,
       surface: "lattice",
       rotate,
@@ -365,9 +372,9 @@ export class StationKit {
     });
     const side = [first, -first].find((candidate) => this.loose(tower(candidate)));
     if (!side) return;
-    this.add([9, 5, 7], beside(side * 24, 2, -20), this.color(), "machinery", { rotate, grain: 0.1 });
-    this.add([14, 1.2, 1.2], beside(side * 18, 16, -20), trim, "paint", { rotate, grain: 0.05 });
-    this.light([5, 0.8, 0.8], beside(side * 20, 15, -20), "#e8f3ff", rotate);
+    this.add([9 * scale, 5 * scale, 7 * scale], beside(side * width * 0.41, 2 * scale, width * -0.35), this.color(), "machinery", { rotate, grain: 0.1 });
+    this.add([14 * scale, 1.2 * scale, 1.2 * scale], beside(side * (width * 0.41 - 6 * scale), 16 * scale, width * -0.35), trim, "paint", { rotate, grain: 0.05 });
+    this.light([5 * scale, 0.8, 0.8], beside(side * (width * 0.41 - 4 * scale), 15 * scale, width * -0.35), "#e8f3ff", rotate);
   }
 
   /** Stacked containers with their base at `at`, unless they are in the way of ships. */
@@ -419,13 +426,13 @@ export function buildHub(kit: StationKit, wall: number): Hub {
   for (const side of [-1, 1]) {
     kit.add([hub.x * 2, wall, depth], [0, side * (hh + wall / 2), middle], dark, "plates");
     kit.add([wall, hh * 2, depth], [side * (hw + wall / 2), 0, middle], dark, "plates");
-    // The front leaves the tunnel open.
-    kit.add([hw * 2, hh - eh, wall], [0, side * (eh + (hh - eh) / 2), front + wall / 2], dark, "plates");
-    kit.add([hw - ew, eh * 2, wall], [side * (ew + (hw - ew) / 2), 0, front + wall / 2], dark, "plates");
+    // The front leaves the tunnel open. Its walls are a little further in, so that they do not flicker.
+    kit.add([hw * 2, hh - eh - 1, wall], [0, side * (eh + 1 + (hh - eh - 1) / 2), front + wall / 2], dark, "plates");
+    kit.add([hw - ew - 1, eh * 2, wall], [side * (ew + 1 + (hw - ew - 1) / 2), 0, front + wall / 2], dark, "plates");
     // The tunnel, with a frame around its mouth.
     kit.add([(ew + neck) * 2, neck, length], [0, side * (eh + neck / 2), front + length / 2], hull, "panels");
     kit.add([neck, eh * 2, length], [side * (ew + neck / 2), 0, front + length / 2], hull, "smooth", { windows: true });
-    const frame = mouth + neck * 0.4;
+    const frame = mouth + neck * 0.5;
     kit.add([ew * 2 + neck * 1.6, neck * 0.5, neck], [0, side * (eh + neck * 0.25), frame], "#ffffff", "hazard", {
       grain: wall / 180,
     });
@@ -519,15 +526,16 @@ function furnishHall(kit: StationKit, room: Box, berths: readonly Berth[]): void
   for (const berth of berths) {
     kit.pad(berth);
     const { x, y, z } = berth.position;
+    const { width: across } = PADS[berth.size];
     const base = y - PAD_DROP - 14;
     const side = Math.sign(x);
     // The bridge to the wall.
-    kit.beam([x + side * 26, base + 7, z], [side * hw, base + 7, z], 14, 6, alt, "deck", { grain: 0.3 });
+    kit.beam([x + side * across * 0.45, base + 7, z], [side * hw, base + 7, z], across * 0.25, 6, alt, "deck", { grain: 0.3 });
     if (y === low) {
       const foot = { sides: 8, taper: [1.5, 1.5], grain: 0.4 } as const;
-      kit.column([x, base, z], -1, 24, 24, base + hh, alt, "machinery", foot);
+      kit.column([x, base, z], -1, across * 0.42, across * 0.42, base + hh, alt, "machinery", foot);
     } else {
-      kit.beam([x, base - 4, z], [side * hw, base - hh * 0.22, z], 16, 22, dark, "lattice", { grain: 0.3 });
+      kit.beam([x, base - 4, z], [side * hw, base - hh * 0.22, z], across * 0.25, 22, dark, "lattice", { grain: 0.3 });
     }
   }
   if (large) {

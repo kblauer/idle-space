@@ -1,5 +1,6 @@
 import {
   type Assets,
+  canDock,
   distance,
   dockedAt,
   findPlace,
@@ -9,6 +10,7 @@ import {
   isDriveEngaged,
   MINERALS,
   parkingSpot,
+  padSizes,
   type Place,
   planApproach,
   planCourse,
@@ -104,8 +106,15 @@ function targetOf({ kind, id }: Selection, { own, assets, ships, now }: Situatio
     const lightYears = distance(system.galaxyPosition, target.galaxyPosition).toFixed(1);
     return { ...common, name: `${target.name} system`, details: `Star system · ${lightYears} ly` };
   }
-  const away = formatDistance(distance(here.position, parkingSpot(place, own.id)));
-  return { ...common, name: place.name, details: `${KINDS[place.kind]} · ${away}` };
+  const away = formatDistance(distance(here.position, parkingSpot(place, own.id, drive.size)));
+  if (place.kind !== "station") return { ...common, name: place.name, details: `${KINDS[place.kind]} · ${away}` };
+  const pads = padSizes(place.layout).map((size) => size[0]!.toUpperCase());
+  return {
+    ...common,
+    ...(canDock(place, drive.size) ? {} : { action: "Pads too small" }),
+    name: place.name,
+    details: `Station · Pads ${pads.join(" ")} · ${away}`,
+  };
 }
 
 /** What is selected, how far it is, and the button to go there. */

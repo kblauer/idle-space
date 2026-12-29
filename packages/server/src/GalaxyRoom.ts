@@ -234,7 +234,8 @@ export class GalaxyRoom extends Room<{ state: GalaxyState }> {
     if (!pilot) {
       const { id, name, credits, cargo, mining, fitting, stations, revision } = player;
       const assets: Assets = { credits, cargo, mining, fitting, stations };
-      const flight = player.flight ?? parkedAt(findPlace(START_STATION_ID)!, id, now, this.flightsWithout(id));
+      const { size } = statsOf(fitting);
+      const flight = player.flight ?? parkedAt(findPlace(START_STATION_ID)!, id, now, size, this.flightsWithout(id));
       pilot = { id, name, flight, assets, revision, client: null, helmSavedAt: 0, designedAt: 0, mayDebug };
       this.pilots.set(id, pilot);
     }
@@ -243,7 +244,8 @@ export class GalaxyRoom extends Room<{ state: GalaxyState }> {
     pilot.mayDebug = mayDebug;
     // Same pilot, newer connection: keep the live ship and hand over control.
     previous?.leave(CLOSE_REPLACED, "Connected from another tab or device");
-    pilot.flight = returnToBerth(releaseHelm(pilot.flight, now), pilot.id, now, this.flightsWithout(pilot.id));
+    const drive = statsOf(pilot.assets.fitting);
+    pilot.flight = returnToBerth(releaseHelm(pilot.flight, now), pilot.id, now, drive, this.flightsWithout(pilot.id));
     client.send(MSG.welcome, { playerId: pilot.id, assets: pilot.assets } satisfies Welcome);
     this.show(pilot);
   }

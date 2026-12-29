@@ -81,7 +81,10 @@ export function debug(
       return { assets: { ...stopped, cargo: adjust(stopped.cargo, item, Math.min(amount, room)) } };
     }
     case "teleport":
-      return { flight: parkedAt(findPlace(order.placeId) as Place, shipId, now, others), assets: leaveWork(assets, now) };
+      return {
+        flight: parkedAt(findPlace(order.placeId) as Place, shipId, now, statsOf(assets.fitting).size, others),
+        assets: leaveWork(assets, now),
+      };
     case "jump": {
       const { systemId, position } = order;
       return {

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   berthAt,
+  canDock,
   distance,
   dockedAt,
   findPlace,
@@ -20,6 +21,7 @@ import {
   planUndock,
   releaseHelm,
   returnToBerth,
+  SHIP_SIZES,
   sampleFlight,
   type Station,
   SYSTEMS,
@@ -79,7 +81,7 @@ describe("courses", () => {
           expectSound(flight);
           const end = sampleFlight(flight, endOf(flight));
           expect(end.arrived).toBe(true);
-          expect(distance(end.position, parkingSpot(to, SHIP))).toBeLessThan(1);
+          expect(distance(end.position, parkingSpot(to, SHIP, "small"))).toBeLessThan(1);
         }
       }
     }
@@ -216,21 +218,40 @@ describe("berths", () => {
     }
   });
 
+  it("come in three sizes, and small stations have none for large ships", () => {
+    for (const station of stations) {
+      for (const size of SHIP_SIZES) {
+        const drive = { ...BASE_DRIVE, size };
+        const trip = planCourse(waitingAt(station.rest, station.systemId), SHIP, station, START, drive);
+        const possible = size !== "large" || station.size !== "small";
+        expect(canDock(station, size)).toBe(possible);
+        expect(dockedAt(parkedAt(station, SHIP, START, size), START)).toBe(possible ? station : undefined);
+        if (!possible) {
+          expect(trip).toBeNull();
+          continue;
+        }
+        expectSound(trip!);
+        const spot = toStation(station, sampleFlight(trip!, endOf(trip!)).position);
+        expect(berthAt(station.layout, spot)?.size).toBe(size);
+      }
+    }
+  });
+
   it("are behind walls except at small stations", () => {
     for (const station of stations) {
-      expect(isIndoors(station, parkingSpot(station, SHIP))).toBe(station.size !== "small");
+      expect(isIndoors(station, parkingSpot(station, SHIP, "small"))).toBe(station.size !== "small");
       expect(isIndoors(station, station.rest)).toBe(false);
     }
   });
 
   it("are given back to returning pilots, unless somebody else is there", () => {
-    expect(returnToBerth(docked, SHIP, START, [])).toBe(docked);
-    const moved = returnToBerth(docked, SHIP, START, [docked]);
+    expect(returnToBerth(docked, SHIP, START, BASE_DRIVE, [])).toBe(docked);
+    const moved = returnToBerth(docked, SHIP, START, BASE_DRIVE, [docked]);
     expect(dockedAt(moved, START)).toBe(haven);
     expect(distance(sampleFlight(moved, START).position, sampleFlight(docked, START).position)).toBeGreaterThan(50);
     // Saved before the station was rebuilt.
     const outdated: Flight = { ...waitingAt(haven.position), destinationId: haven.id };
-    const { position } = sampleFlight(returnToBerth(outdated, SHIP, START, []), START);
+    const { position } = sampleFlight(returnToBerth(outdated, SHIP, START, BASE_DRIVE, []), START);
     expect(berthAt(haven.layout, toStation(haven, position))).toBeDefined();
   });
 });
@@ -238,6 +259,6 @@ describe("berths", () => {
 it("keeps ships at a planet together", () => {
   const cinder = place("cinder");
   for (let i = 0; i < 200; i++) {
-    expect(distance(parkingSpot(cinder, `ship-${i}`), cinder.rest)).toBeLessThan(IMPULSE_RANGE / 10);
+    expect(distance(parkingSpot(cinder, `ship-${i}`, "small"), cinder.rest)).toBeLessThan(IMPULSE_RANGE / 10);
   }
 });

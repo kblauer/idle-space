@@ -1,4 +1,4 @@
-import type { StationLayout, StationVariant } from "@idle/shared";
+import { PADS, type StationLayout, type StationVariant } from "@idle/shared";
 import { Vector3 } from "three";
 import type { Block, Triple } from "./geometry";
 import { buildHub, CARGO_COLORS, edgeOf, GREEN, type Hub, RED, StationKit } from "./stationKit";
@@ -83,19 +83,19 @@ function buildCore(kit: StationKit, sections: number, width: number): void {
 /** Buoys that mark the way to a station without a tunnel. */
 function placeBuoys(kit: StationKit): void {
   const { gate, berths } = kit.layout;
-  for (let z = 820; z < gate - 60; z += 90) {
+  for (let z = 900; z < gate - 60; z += 90) {
     for (const side of [-1, 1]) kit.light([5, 5, 5], [side * 150, berths[0]!.position.y, z], side < 0 ? RED : GREEN);
   }
 }
 
 /** The area that contains all berths, and how high the decks below them are. */
 function padsOf(kit: StationKit) {
-  const spots = kit.layout.berths.map(({ position }) => position);
+  const pads = kit.layout.berths.map(({ position, size }) => ({ ...position, half: PADS[size].width / 2 }));
   return {
-    top: Math.min(...spots.map(({ y }) => y)) - 9,
-    side: Math.max(...spots.map(({ x }) => Math.abs(x))),
-    back: Math.min(...spots.map(({ z }) => z)),
-    front: Math.max(...spots.map(({ z }) => z)),
+    top: Math.min(...pads.map(({ y }) => y)) - 9,
+    side: Math.max(...pads.map(({ x, half }) => Math.abs(x) + half)),
+    back: Math.min(...pads.map(({ z, half }) => z - half)),
+    front: Math.max(...pads.map(({ z, half }) => z + half)),
   };
 }
 
@@ -104,7 +104,7 @@ function buildTerrace(kit: StationKit): void {
   buildCore(kit, kit.whole(3, 4), kit.between(240, 320));
   const { alt, dark, trim, glow } = kit.palette;
   const { top, side, back, front } = padsOf(kit);
-  const [half, from, to] = [side + 65, 150, front + 60];
+  const [half, from, to] = [side + 36, 150, front + 30];
   const middle = (from + to) / 2;
   kit.add([half * 2, 20, to - from], [0, top - 10, middle], alt, "deck");
   kit.add([half * 2 - 16, 26, to - from - 16], [0, top - 32, middle], dark, "machinery");
@@ -112,11 +112,11 @@ function buildTerrace(kit: StationKit): void {
   kit.light([half * 1.6, 3, 3], [0, top - 2, to + 4], glow);
   for (const sign of [-1, 1]) {
     kit.add([6, 8, to - from], [sign * half, top - 7, middle], trim, "paint");
-    kit.light([3, 3, to - back + 40], [sign * (half + 4), top - 2, (back - 40 + to) / 2], glow);
+    kit.light([3, 3, to - back + 10], [sign * (half + 4), top - 2, (back - 10 + to) / 2], glow);
     kit.beam([sign * half * 0.7, top - 40, to - 80], [sign * 60, top - 240, 90], 24, 24, dark, "lattice", { grain: 0.3 });
     // A hut and some cargo at the edge.
     kit.add([36, 30, 60], [sign * (half - 24), top + 15, 260], kit.color(), "paint", { windows: true });
-    for (let i = 0; i < 6; i++) kit.crates([sign * (half - kit.between(12, 60)), top, kit.between(300, back - 45)], 9);
+    for (let i = 0; i < 6; i++) kit.crates([sign * (half - kit.between(12, 60)), top, kit.between(300, back - 15)], 9);
   }
   for (const berth of kit.layout.berths) kit.pad(berth);
   placeBuoys(kit);
@@ -127,7 +127,7 @@ function buildPier(kit: StationKit): void {
   buildCore(kit, kit.whole(2, 3), kit.between(300, 380));
   const { alt, dark, trim, glow } = kit.palette;
   const { top, front } = padsOf(kit);
-  const [from, to] = [150, front + 90];
+  const [from, to] = [150, front + 60];
   const middle = (from + to) / 2;
   kit.add([46, 22, to - from], [0, top - 11, middle], alt, "deck", { grain: 0.5 });
   kit.add([34, 30, to - from - 10], [0, top - 36, middle], dark, "lattice", { grain: 0.4 });
@@ -137,7 +137,7 @@ function buildPier(kit: StationKit): void {
     kit.pad(berth);
     kit.beam([0, top - 16, z], [x, top - 16, z], 26, 14, trim, "smooth");
   }
-  for (let z = 230; z < front; z += 125) kit.tank([0, top - 85, z], 60, 120);
+  for (let z = 230; z < front - 30; z += 125) kit.tank([0, top - 85, z], 60, 120);
   placeBuoys(kit);
 }
 
@@ -147,12 +147,13 @@ function buildMast(kit: StationKit): void {
   const { alt, dark } = kit.palette;
   for (const berth of kit.layout.berths) {
     const { x, y, z } = berth.position;
+    const { width } = PADS[berth.size];
     const root = x * 0.3;
     kit.pad(berth);
-    kit.column([x, y - 19, z], -1, 40, 40, 34, dark, "machinery", { sides: 8, taper: [0.5, 0.5], grain: 0.5 });
+    kit.column([x, y - 19, z], -1, width * 0.65, width * 0.65, 34, dark, "machinery", { sides: 8, taper: [0.5, 0.5], grain: 0.5 });
     kit.beam([root, y - 30, 60], [x, y - 30, z], 20, 18, alt, "panels", { grain: 0.5 });
     kit.beam([root, y - 130, 60], [x, y - 44, z - 14], 12, 12, dark, "lattice", { grain: 0.2 });
-    kit.strip([root, y - 20, 100], [x, y - 20, z - 34], 2);
+    kit.strip([root, y - 20, 100], [x, y - 20, z - width * 0.58], 2);
   }
   placeBuoys(kit);
 }
