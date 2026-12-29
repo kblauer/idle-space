@@ -1318,6 +1318,43 @@ select {
   font-size: 17px;
 }
 
+/* Always as high as with buttons, so that nothing moves when the first one appears. */
+.recipe-path {
+  display: flex;
+  align-items: center;
+  min-height: 46px;
+  margin: 0;
+  padding: 0;
+  overflow-x: auto;
+  list-style: none;
+  white-space: nowrap;
+}
+
+.recipe-path li {
+  flex: none;
+  display: flex;
+  align-items: center;
+}
+
+.recipe-path li + li::before {
+  content: "›";
+  margin: 0 8px;
+  color: #9aa7bd;
+}
+
+.recipe-uses {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-height: 46px;
+}
+
+.recipe-uses h3 {
+  margin: 0 6px 0 0;
+  font-size: 14px;
+}
+
 .recipe-scroll {
   flex: 1;
   min-height: 0;
@@ -1592,6 +1629,17 @@ select {
 
   .recipe-list {
     flex: 0 0 32%;
+  }
+
+  .recipe-uses {
+    flex: none;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    white-space: nowrap;
+  }
+
+  .recipe-uses > * {
+    flex: none;
   }
 
   .ship-columns {

@@ -146,6 +146,11 @@ export function productsOf(machine: MachineId): ItemId[] {
   return ITEM_IDS.filter((id) => ITEMS[id].recipe?.machine === machine);
 }
 
+/** Everything that is made from an item, directly. */
+export function usesOf(item: ItemId): ItemId[] {
+  return ITEM_IDS.filter((id) => ITEMS[id].recipe?.inputs[item]);
+}
+
 /** What is needed to keep one machine busy with a product. Rates are in units per minute. */
 export interface Production {
   rate: number;

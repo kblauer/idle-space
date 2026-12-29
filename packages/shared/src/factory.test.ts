@@ -34,6 +34,7 @@ import {
   storageAt,
   storeCargo,
   suitsFloor,
+  usesOf,
 } from "./index";
 
 const MINUTE = 60_000;
@@ -96,6 +97,13 @@ describe("recipes", () => {
     const used = new Set(ITEM_IDS.flatMap((id) => (ITEMS[id].recipe ? inputsOf(ITEMS[id].recipe) : [])).map(([id]) => id));
     const components = ITEM_IDS.filter((id) => ITEMS[id].recipe?.machine !== "shipyard");
     expect(components.filter((id) => !used.has(id))).toEqual([]);
+  });
+});
+
+describe("the uses of an item", () => {
+  it("are what is made from it directly", () => {
+    expect(usesOf("rod")).toEqual(["frame", "motor", "autocannon"]);
+    expect(usesOf("fusionDrive")).toEqual([]);
   });
 });
 
